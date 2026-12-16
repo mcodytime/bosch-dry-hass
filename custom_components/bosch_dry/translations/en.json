@@ -1,0 +1,56 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Bosch Dry",
+        "description": "Enter the SingleKey ID account used by HomeCom Easy."
+      },
+      "authorize": {
+        "title": "Authorize Bosch Dry",
+        "description": "Open {login_url} and sign in. Copy the code and state values from the redirect URL, then enter both here.",
+        "data": {
+          "code": "One-time authorization code",
+          "state": "Authorization state"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not connect to Bosch. Try again later.",
+      "invalid_auth": "The authorization code or state is invalid. Start a new authorization attempt.",
+      "unknown": "Unexpected setup error."
+    },
+    "abort": {
+      "no_bacon_devices": "No Matter-connected Bosch devices were found.",
+      "already_configured": "This account is already configured."
+    }
+  },
+  "entity": {
+    "humidifier": {
+      "dehumidifier": {
+        "name": "Dehumidifier"
+      }
+    },
+    "sensor": {
+      "humidity": {
+        "name": "Humidity"
+      },
+      "room_temperature": {
+        "name": "Room temperature"
+      }
+    },
+    "binary_sensor": {
+      "water_tank_full": {
+        "name": "Water tank full"
+      },
+      "defrosting": {
+        "name": "Defrosting"
+      },
+      "condensate_pump": {
+        "name": "Condensate pump"
+      },
+      "idle": {
+        "name": "Idle"
+      }
+    }
+  }
+}

@@ -1,0 +1,29 @@
+minimum_pre_commit_version: "4.7.0"
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c # v6.0.0
+    hooks:
+      - id: check-ast
+      - id: check-docstring-first
+      - id: check-json
+      - id: check-yaml
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+
+  - repo: https://github.com/psf/black
+    rev: d90b523343f036139c25bec90a5f3cc13945b33f # 26.12.0
+    hooks:
+      - id: black
+        args: [--line-length=88]
+
+  - repo: https://github.com/PyCQA/flake8
+    rev: 1c7fec1973ed3a7c192dbe1e96906fbbd1dbe49e # 7.5.0
+    hooks:
+      - id: flake8
+
+  - repo: https://github.com/pre-commit/mirrors-mypy
+    rev: ad26ebfa797fcb9b8f83275937c1c1d6e126719c # v2.4.1
+    hooks:
+      - id: mypy
+        pass_filenames: false

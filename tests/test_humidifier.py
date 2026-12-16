@@ -1,0 +1,178 @@
+"""Tests for dehumidifier controls, state mapping, and command validation."""
+
+from __future__ import annotations
+
+import pytest
+from homeassistant.components.humidifier import HumidifierAction, HumidifierDeviceClass
+from homeassistant.exceptions import ServiceValidationError
+
+from custom_components.bosch_dry.const import DRY_MODES
+from custom_components.bosch_dry.coordinator import DryState
+from custom_components.bosch_dry.humidifier import BoschDryHumidifier
+
+from .conftest import CoordinatorStub, dry_info
+
+
+@pytest.fixture
+def coordinator() -> CoordinatorStub:
+    """Return a coordinator containing representative 6000i state."""
+    coordinator = CoordinatorStub("TEST-DRY-6000I", dry_info("dry_6000i_v2"))
+    coordinator.data = DryState(
+        reported={
+            "powerEnabled": True,
+            "humiditySetpoint": 55,
+            "opMode": "auto",
+        },
+        sensor={"relHumidity": 48, "idleState": False},
+        metadata={
+            "shadows": {
+                "state": {
+                    "humiditySetpoint": {"min": 40, "max": 70, "step": 5},
+                    "opMode": {"enum": list(DRY_MODES)},
+                }
+            }
+        },
+        info={"appliance": {"type": "dry_6000i_v2"}, "online": True},
+    )
+    return coordinator
+
+
+def test_humidifier_maps_reported_state_and_capabilities(
+    coordinator: CoordinatorStub,
+) -> None:
+    """Expose humidity, modes, limits, and drying activity to Home Assistant."""
+    entity = BoschDryHumidifier(coordinator)
+
+    assert entity.device_class is HumidifierDeviceClass.DEHUMIDIFIER
+    assert entity.is_on is True
+    assert entity.current_humidity == 48
+    assert entity.target_humidity == 55
+    assert entity.available_modes == ["auto", "night", "laundry"]
+    assert entity.mode == "auto"
+    assert entity.action is HumidifierAction.DRYING
+    assert (entity.min_humidity, entity.max_humidity, entity.target_humidity_step) == (
+        40,
+        70,
+        5,
+    )
+
+
+def test_humidifier_uses_defaults_when_capabilities_are_missing(
+    coordinator: CoordinatorStub,
+) -> None:
+    """Use safe fallback setpoints and modes when capability metadata is absent."""
+    coordinator.data.metadata = {}
+    entity = BoschDryHumidifier(coordinator)
+
+    assert entity.min_humidity == 40
+    assert entity.max_humidity == 70
+    assert entity.target_humidity_step == 5
+    assert entity.available_modes == ["auto", "night", "laundry"]
+
+
+@pytest.mark.parametrize(
+    ("power", "sensor", "expected"),
+    [
+        (False, {}, HumidifierAction.OFF),
+        (None, {}, None),
+        (True, {"waterTankFull": True}, HumidifierAction.IDLE),
+        (True, {"defrostingActive": True}, HumidifierAction.IDLE),
+        (
+            True,
+            {"condensatePumpRunning": True, "idleState": False},
+            HumidifierAction.DRYING,
+        ),
+        (True, {"idleState": True}, HumidifierAction.IDLE),
+        (True, {"idleState": False}, HumidifierAction.DRYING),
+        (True, {}, None),
+    ],
+)
+def test_action_matches_device_status(
+    coordinator: CoordinatorStub,
+    power: bool | None,
+    sensor: dict[str, bool],
+    expected: HumidifierAction | None,
+) -> None:
+    """Map off, active, and idle status to Home Assistant actions."""
+    coordinator.data.reported["powerEnabled"] = power
+    coordinator.data.sensor = sensor
+
+    assert BoschDryHumidifier(coordinator).action is expected
+
+
+def test_device_offline_makes_entity_unavailable(coordinator: CoordinatorStub) -> None:
+    """Do not report stale control availability when Bosch marks a device offline."""
+    coordinator.data.info["online"] = False
+
+    assert BoschDryHumidifier(coordinator).available is False
+
+
+async def test_set_humidity_sends_value_and_refreshes_state(
+    coordinator: CoordinatorStub,
+) -> None:
+    """Send the target humidity and ask the coordinator for updated state."""
+    entity = BoschDryHumidifier(coordinator)
+
+    await entity.async_set_humidity(50)
+
+    coordinator.session.client.async_set_desired.assert_awaited_once_with(
+        coordinator.serial, {"humiditySetpoint": 50}
+    )
+    coordinator.async_request_refresh.assert_awaited_once()
+
+
+async def test_setting_humidity_in_laundry_switches_to_auto(
+    coordinator: CoordinatorStub,
+) -> None:
+    """Change to auto mode before sending a humidity target in laundry mode."""
+    coordinator.data.reported["opMode"] = "laundry"
+    coordinator.data.metadata["shadows"]["state"]["humiditySetpoint"]["ro"] = True
+    entity = BoschDryHumidifier(coordinator)
+
+    await entity.async_set_humidity(50)
+
+    coordinator.session.client.async_set_desired.assert_awaited_once_with(
+        coordinator.serial, {"humiditySetpoint": 50, "opMode": "auto"}
+    )
+
+
+@pytest.mark.parametrize("humidity", [35, 75, 42, 52.5])
+async def test_invalid_humidity_target_is_rejected(
+    coordinator: CoordinatorStub, humidity: float
+) -> None:
+    """Reject targets outside the range or off the device step size."""
+    with pytest.raises(ServiceValidationError):
+        await BoschDryHumidifier(coordinator).async_set_humidity(humidity)
+
+
+async def test_read_only_humidity_target_is_rejected(
+    coordinator: CoordinatorStub,
+) -> None:
+    """Respect a mode-specific read-only flag for humidity targets."""
+    coordinator.data.metadata["shadows"]["state"]["humiditySetpoint"]["ro"] = True
+
+    with pytest.raises(ServiceValidationError, match="read-only"):
+        await BoschDryHumidifier(coordinator).async_set_humidity(50)
+
+
+async def test_unsupported_mode_is_rejected(coordinator: CoordinatorStub) -> None:
+    """Reject a mode that is missing from the device capability list."""
+    with pytest.raises(ServiceValidationError, match="Unsupported mode"):
+        await BoschDryHumidifier(coordinator).async_set_mode("fan")
+
+
+async def test_power_commands_send_desired_state(coordinator: CoordinatorStub) -> None:
+    """Map Home Assistant turn-on and turn-off calls to Bosch power commands."""
+    entity = BoschDryHumidifier(coordinator)
+
+    await entity.async_turn_off()
+    await entity.async_turn_on()
+
+    assert coordinator.session.client.async_set_desired.await_args_list[0].args == (
+        coordinator.serial,
+        {"powerEnabled": False},
+    )
+    assert coordinator.session.client.async_set_desired.await_args_list[1].args == (
+        coordinator.serial,
+        {"powerEnabled": True},
+    )
