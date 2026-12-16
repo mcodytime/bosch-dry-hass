@@ -144,10 +144,16 @@ jobs:
           done
       - name: Report test-environment vulnerabilities
         if: ${{ steps.snyk-configuration.outputs.available == 'true' }}
-        continue-on-error: true
         env:
           SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
-        run: snyk test --file=requirements_test.txt --package-manager=pip --severity-threshold=high
+        run: |
+          report_path="$RUNNER_TEMP/snyk-test-report.txt"
+          if snyk test --file=requirements_test.txt --package-manager=pip --severity-threshold=high > "$report_path" 2>&1; then
+            cat "$report_path"
+          else
+            cat "$report_path"
+            echo "::warning::Snyk reported vulnerabilities in the Home Assistant test environment; review the report above."
+          fi
 
   deploy-pages:
     name: Deploy GitHub Pages
