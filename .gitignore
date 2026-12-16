@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+.mypy_cache/
+.pre-commit-cache/
+.pytest_cache/
+.coverage
+.coverage.*
+.venv/
+venv/
+docs/_build/

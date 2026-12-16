@@ -1,0 +1,134 @@
+"""Tests for Bacon shadow merging, polling, and offline behavior."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock, patch
+
+from homeassistant.core import HomeAssistant
+from pytest_homeassistant.common import MockConfigEntry
+
+from custom_components.bosch_dry.const import DOMAIN
+from custom_components.bosch_dry.coordinator import (
+    DryCoordinator,
+    DryState,
+    _without_none,
+)
+
+
+def make_coordinator(
+    hass: HomeAssistant,
+) -> tuple[DryCoordinator, Mock, SimpleNamespace]:
+    """Construct the real coordinator with its Bosch transport mocked."""
+    entry = MockConfigEntry(domain=DOMAIN, data={})
+    entry.add_to_hass(hass)
+    session = SimpleNamespace(
+        client=Mock(),
+        async_ensure_connected=AsyncMock(),
+    )
+    with patch(
+        "custom_components.bosch_dry.coordinator.HomeComBaconRac"
+    ) as appliance_type:
+        appliance = appliance_type.return_value
+        appliance.sensor = None
+        appliance.metadata = None
+        appliance.info = None
+        appliance.async_update = AsyncMock(return_value={})
+        coordinator = DryCoordinator(hass, entry, session, "TEST-DEVICE")
+    return coordinator, appliance, session
+
+
+def test_without_none_drops_shadow_tombstones() -> None:
+    """Return only mapping values that are not null tombstones."""
+    assert _without_none({"powerEnabled": False, "humiditySetpoint": None}) == {
+        "powerEnabled": False
+    }
+    assert _without_none(None) == {}
+    assert _without_none("invalid") == {}
+
+
+async def test_build_merges_partial_shadow_updates(hass: HomeAssistant) -> None:
+    """Keep state omitted from a partial MQTT shadow update."""
+    coordinator, appliance, _session = make_coordinator(hass)
+    coordinator.data = DryState(
+        reported={"powerEnabled": True, "humiditySetpoint": 55},
+        desired={"humiditySetpoint": 60},
+        sensor={"relHumidity": 48},
+        metadata={"shadows": {"state": {"humiditySetpoint": {"min": 40}}}},
+        info={"appliance": {"type": "dry_6000i_v2"}, "online": True},
+    )
+    appliance.sensor = None
+    appliance.metadata = None
+    appliance.info = None
+
+    result = coordinator._build(
+        {
+            "reported": {"powerEnabled": False, "humiditySetpoint": None},
+            "desired": {"humiditySetpoint": None},
+        }
+    )
+
+    assert result.reported == {"powerEnabled": False, "humiditySetpoint": 55}
+    assert result.desired == {"humiditySetpoint": 60}
+    assert result.sensor == {"relHumidity": 48}
+    assert result.metadata == {"shadows": {"state": {"humiditySetpoint": {"min": 40}}}}
+    assert result.info["appliance"]["type"] == "dry_6000i_v2"
+
+
+async def test_update_marks_device_offline_after_transport_failure(
+    hass: HomeAssistant,
+) -> None:
+    """Preserve last-known values but mark a device unavailable after an error."""
+    coordinator, appliance, session = make_coordinator(hass)
+    coordinator.data = DryState(
+        reported={"powerEnabled": True},
+        sensor={"relHumidity": 48},
+        info={"appliance": {"type": "dry_6000i_v2"}, "online": True},
+    )
+    session.async_ensure_connected.side_effect = TimeoutError
+
+    result = await coordinator._async_update_data()
+
+    assert result.reported == {"powerEnabled": True}
+    assert result.sensor == {"relHumidity": 48}
+    assert result.info == {
+        "appliance": {"type": "dry_6000i_v2"},
+        "online": False,
+    }
+    appliance.async_update.assert_not_awaited()
+
+
+async def test_update_fetches_state_after_connection_is_ready(
+    hass: HomeAssistant,
+) -> None:
+    """Fetch and expose an updated reported shadow after reconnecting."""
+    coordinator, appliance, session = make_coordinator(hass)
+    appliance.info = {"appliance": {"type": "dry_8000i_v2"}, "online": True}
+    appliance.sensor = {"relHumidity": 52}
+    appliance.async_update.return_value = {
+        "reported": {"powerEnabled": True, "humiditySetpoint": 50},
+        "desired": {},
+    }
+
+    result = await coordinator._async_update_data()
+
+    session.async_ensure_connected.assert_awaited_once()
+    appliance.async_update.assert_awaited_once()
+    assert result.reported == {"powerEnabled": True, "humiditySetpoint": 50}
+    assert result.sensor == {"relHumidity": 52}
+    assert result.info["appliance"]["type"] == "dry_8000i_v2"
+
+
+async def test_pushes_for_known_non_dry_devices_are_ignored(
+    hass: HomeAssistant,
+) -> None:
+    """Do not retain later shadow updates from an unsupported appliance."""
+    coordinator, _appliance, _session = make_coordinator(hass)
+    coordinator.data = DryState(
+        reported={"powerEnabled": True},
+        info={"appliance": {"type": "climate_6000i"}},
+    )
+
+    coordinator._handle_push({"reported": {"powerEnabled": False}})
+
+    assert coordinator.data.reported == {"powerEnabled": True}

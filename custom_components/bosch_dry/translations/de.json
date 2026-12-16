@@ -1,0 +1,56 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Bosch Dry",
+        "description": "Gib das SingleKey-ID-Konto für HomeCom Easy ein."
+      },
+      "authorize": {
+        "title": "Bosch Dry autorisieren",
+        "description": "Öffne {login_url} in einem privaten Browserfenster auf einem Desktop. Öffne vor der Anmeldung die Entwicklertools (F12) und wähle Netzwerk. Suche nach der Anmeldung die Weiterleitungsadresse mit code= und kopiere die Werte code und state hierher. Dass der Browser die HomeCom-App anschließend nicht öffnen kann, ist erwartungsgemäß. Der Code kann nur einmal verwendet werden und läuft schnell ab.",
+        "data": {
+          "code": "Einmaliger Autorisierungscode",
+          "state": "State-Wert"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Verbindung zu Bosch fehlgeschlagen. Versuche es später erneut.",
+      "invalid_auth": "Autorisierungscode oder State-Wert ist ungültig. Starte die Autorisierung erneut.",
+      "unknown": "Unerwarteter Fehler bei der Einrichtung."
+    },
+    "abort": {
+      "no_bacon_devices": "Keine mit Matter verbundenen Bosch-Geräte gefunden.",
+      "already_configured": "Dieses Konto ist bereits eingerichtet."
+    }
+  },
+  "entity": {
+    "humidifier": {
+      "dehumidifier": {
+        "name": "Luftentfeuchter"
+      }
+    },
+    "sensor": {
+      "humidity": {
+        "name": "Luftfeuchtigkeit"
+      },
+      "room_temperature": {
+        "name": "Raumtemperatur"
+      }
+    },
+    "binary_sensor": {
+      "water_tank_full": {
+        "name": "Wassertank voll"
+      },
+      "defrosting": {
+        "name": "Abtauen"
+      },
+      "condensate_pump": {
+        "name": "Kondensatpumpe"
+      },
+      "idle": {
+        "name": "Leerlauf"
+      }
+    }
+  }
+}

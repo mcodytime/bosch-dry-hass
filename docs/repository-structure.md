@@ -1,0 +1,105 @@
+# Repository-Struktur
+
+Dieses Repository enthält eine Home-Assistant-Integration für Bosch-
+Luftentfeuchter der Modelle 6000i und 8000i. Home Assistant lädt Integrationen
+aus `custom_components/<domain>`; hier ist die Domain `bosch_dry`.
+
+## Überblick
+
+```text
+.
+├── .github/
+│   ├── dependabot.yml
+│   └── workflows/validate.yml
+├── custom_components/bosch_dry/
+│   ├── brand/icon.png
+│   ├── translations/
+│   ├── __init__.py
+│   ├── bacon.py
+│   ├── binary_sensor.py
+│   ├── config_flow.py
+│   ├── const.py
+│   ├── coordinator.py
+│   ├── entity.py
+│   ├── humidifier.py
+│   ├── manifest.json
+│   └── sensor.py
+├── docs/repository-structure.md
+├── tests/
+├── .editorconfig
+├── .flake8
+├── .gitignore
+├── .pre-commit-config.yaml
+├── CONTRIBUTING.md
+├── hacs.json
+├── LICENSE
+├── NOTICE
+├── pyproject.toml
+├── README.md
+├── requirements_dev.txt
+└── requirements_test.txt
+```
+
+## Integration
+
+Alle Dateien unter `custom_components/bosch_dry/` bilden die eigentliche
+Integration:
+
+- `manifest.json` beschreibt sie für Home Assistant: Domain, Abhängigkeit,
+  Version, Dokumentation und weitere Metadaten.
+- `__init__.py` startet und beendet einen Konfigurationseintrag. Beim Start
+  werden Bosch-Geräte gesucht und ihre Coordinatoren eingerichtet.
+- `config_flow.py` führt durch Anmeldung und erneute Autorisierung des Bosch-
+  Kontos.
+- `coordinator.py` verwaltet die gemeinsame MQTT-Verbindung, erneuert Tokens
+  und hält den Zustand jedes Geräts aktuell.
+- `bacon.py` liest die von Bosch gemeldeten Gerätedaten und erkennt unterstützte
+  Modellkennungen.
+- `entity.py` registriert Entitäten erst, wenn ein Coordinator ein unterstütztes
+  Modell erkannt hat. Die Prüfung wird von allen Plattformen gemeinsam genutzt.
+- `humidifier.py` stellt Ein/Aus, Ziel-Feuchte und Betriebsmodi bereit.
+- `sensor.py` stellt Luftfeuchtigkeit und Raumtemperatur bereit.
+- `binary_sensor.py` stellt Statuswerte wie vollen Wasserbehälter und
+  Abtauvorgang bereit.
+- `const.py` enthält Integrationsdomain, Plattformen, Modusnamen und weitere
+  gemeinsam verwendete Konstanten.
+- `translations/de.json` und `translations/en.json` enthalten die deutschen und
+  englischen Namen der Entitäten und Konfigurationsschritte.
+- `brand/icon.png` enthält das Integrationssymbol.
+
+Der Ablauf ist: `config_flow.py` legt einen Konfigurationseintrag an,
+`__init__.py` startet dessen Sitzung, `coordinator.py` sammelt Gerätedaten,
+und `entity.py` lässt die Plattformmodule passende Entitäten hinzufügen.
+
+## Tests
+
+`tests/` enthält automatisierte Tests. `__init__.py` macht den Ordner zu einem
+Python-Paket; `conftest.py` stellt gemeinsame Testobjekte und Fixtures bereit.
+
+- `test_config_flow.py`: Anmeldung und Geräteerkennung.
+- `test_setup.py`: Einrichtung des Eintrags und Auswahl der Bosch-Geräte.
+- `test_session.py`: MQTT-Verbindung, Token-Erneuerung und erneute Anmeldung.
+- `test_coordinator.py`: Zusammenführen von Gerätezuständen und Fehlerfälle.
+- `test_bacon.py`: Erkennung unterstützter Modelle und Auslesen von Metadaten.
+- `test_entities.py`: Entitätserstellung, Sensorwerte und Ausschluss anderer
+  Modelle.
+- `test_humidifier.py`: Zustände, Betriebsmodi und Prüfung von Steuerbefehlen.
+
+## Entwicklung und Veröffentlichung
+
+- `.github/workflows/validate.yml` führt Pre-Commit, Tests, Hassfest und HACS-
+  Validierung in GitHub Actions aus. `.github/dependabot.yml` prüft regelmäßig
+  Workflow-Actions, Pre-Commit-Hooks und Python-Abhängigkeiten auf Updates.
+- `.pre-commit-config.yaml` listet die lokalen Hooks für Syntax, Dateien,
+  Formatierung, Linting und Typprüfung auf.
+- `.flake8` konfiguriert Flake8. `pyproject.toml` konfiguriert Python-Version,
+  Black, Mypy und pytest.
+- `requirements_dev.txt` und `requirements_test.txt` listen Werkzeuge und
+  Testabhängigkeiten für die lokale Entwicklung auf.
+- `.editorconfig` vereinheitlicht Editor-Einstellungen; `.gitignore` schließt
+  virtuelle Umgebungen und erzeugte Dateien von Git aus.
+- `hacs.json` enthält Metadaten für die Home-Assistant-Community-Store-
+  Veröffentlichung.
+- `README.md` beschreibt Installation und Nutzung. `CONTRIBUTING.md` enthält
+  Hinweise für Beiträge.
+- `LICENSE` enthält die MIT-Lizenz. `NOTICE` dokumentiert die Code-Attribution.

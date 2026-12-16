@@ -1,0 +1,30 @@
+# Supported devices
+
+## Model recognition
+
+Bosch does not include the model in its initial account device list. During
+setup, Bosch Dry reads the account's Bacon device metadata and waits for each
+device to report its model identifier. It accepts `dry_6000i` and `dry_8000i`,
+including identifiers with a version suffix such as `dry_8000i_v2`.
+
+Other Bosch appliances and non-dry models are ignored and do not receive
+entities.
+
+## Entities
+
+| Entity | Information or controls |
+| --- | --- |
+| Dehumidifier | Power, target humidity, and the device's supported `auto`, `night`, and `laundry` modes |
+| Humidity sensor | Current room relative humidity |
+| Temperature sensor | Current room temperature |
+| Status sensors | Full water tank, defrosting, condensate pump, and idle state |
+
+Humidity limits and increments come from the device capabilities. If those
+capabilities are missing, the integration uses a 40–70% range in 5% steps.
+
+## Known limitations
+
+- Device commands and status interpretation still need verification against
+  physical 6000i and 8000i units.
+- If another Bosch HomeCom integration already creates entities for the same
+  dehumidifier, disable its support for that device to avoid duplicate controls.
