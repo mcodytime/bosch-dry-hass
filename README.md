@@ -1,5 +1,7 @@
 # Bosch Dry
 
+[Documentation](https://mcodytime.github.io/bosch-dry-hass/) · [Repository](https://github.com/mcodytime/bosch-dry-hass)
+
 Home Assistant custom integration for Bosch 6000i and 8000i dehumidifiers
 connected through the HomeCom Easy service.
 
@@ -76,6 +78,7 @@ pytest
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines.
 See [Repository structure](docs/repository-structure.md) for a map of the files.
+See the [online documentation](https://mcodytime.github.io/bosch-dry-hass/) for the user guide, development instructions, and generated code reference.
 
 ## License and attribution
 

@@ -5,10 +5,10 @@
   "codeowners": ["@ggritzan"],
   "config_flow": true,
   "connectivity": ["cloud", "mqtt"],
-  "documentation": "https://github.com/ggritzan/bosch-dry-hass#readme",
+  "documentation": "https://mcodytime.github.io/bosch-dry-hass/",
   "integration_type": "hub",
   "iot_class": "cloud_push",
-  "issue_tracker": "https://github.com/ggritzan/bosch-dry-hass/issues",
+  "issue_tracker": "https://github.com/mcodytime/bosch-dry-hass/issues",
   "requirements": ["homecom_alt==1.11.0"],
   "version": "0.1.0"
 }
