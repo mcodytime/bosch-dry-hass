@@ -7,7 +7,7 @@
       },
       "authorize": {
         "title": "Authorize Bosch Dry",
-        "description": "Open {login_url} and sign in. Copy the code and state values from the redirect URL, then enter both here.",
+        "description": "Open {login_url} in a private desktop browser window. Before signing in, open Developer Tools (F12) and select Network. After you sign in, find the redirect URL containing code= and copy its code and state values here. The browser may fail to open the HomeCom app after sign-in; this is expected. The code is single-use and expires quickly.",
         "data": {
           "code": "One-time authorization code",
           "state": "Authorization state"

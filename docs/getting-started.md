@@ -17,15 +17,32 @@ For a manual installation, copy `custom_components/bosch_dry` into
 
 ## Connect your Bosch account
 
+### Find the authorization code and state
+
 1. In Home Assistant, open **Settings → Devices & Services → Add Integration**
    and select **Bosch Dry**.
-2. Enter the SingleKey ID account name requested by the form.
-3. Open the authorization URL shown by Home Assistant and complete Bosch's
-   sign-in flow.
-4. Copy the `code` and `state` values from the redirect URL into the form.
+2. Enter the SingleKey ID account name requested by the form. This is your
+   Bosch account name (usually your email address), not the one-time
+   authorization code.
+3. Open the authorization URL shown by Home Assistant in a private or
+   incognito window on a desktop browser. Before signing in, open the browser's
+   Developer Tools (`F12`) and select the **Network** tab. Turn on **Preserve
+   log** if your browser offers it.
+4. Sign in to SingleKey ID and approve access to your HomeCom Easy account. The
+   browser may then fail to open the HomeCom app because Bosch redirects to a
+   mobile-app link. This is expected; the redirect URL is still available in
+   Developer Tools.
+5. In the **Network** tab, find the redirect request whose URL contains
+   `code=`. Copy the `code` and `state` query parameter values from that
+   redirect into the matching Home Assistant fields. The code often ends in
+   `-1`.
+6. Submit both values promptly. The code is single-use and expires quickly. If
+   it expires or Home Assistant rejects it, start a new authorization attempt
+   to get a fresh code and state.
 
 The integration uses the authorization code only to establish its Bosch
-session. Do not share the redirect URL or authorization code with anyone.
+session. The `code` and `state` belong to this login attempt; do not share the
+redirect URL, code, or state with anyone.
 
 ## Account session note
 

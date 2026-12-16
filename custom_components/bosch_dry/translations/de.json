@@ -7,7 +7,7 @@
       },
       "authorize": {
         "title": "Bosch Dry autorisieren",
-        "description": "Öffne {login_url} und melde dich an. Kopiere anschließend die Werte für code und state aus der Weiterleitungsadresse und füge beide hier ein.",
+        "description": "Öffne {login_url} in einem privaten Browserfenster auf einem Desktop. Öffne vor der Anmeldung die Entwicklertools (F12) und wähle Netzwerk. Suche nach der Anmeldung die Weiterleitungsadresse mit code= und kopiere die Werte code und state hierher. Dass der Browser die HomeCom-App anschließend nicht öffnen kann, ist erwartungsgemäß. Der Code kann nur einmal verwendet werden und läuft schnell ab.",
         "data": {
           "code": "Einmaliger Autorisierungscode",
           "state": "State-Wert"

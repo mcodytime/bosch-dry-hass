@@ -41,9 +41,15 @@ integration can be installed manually by copying
 Home Assistant.
 
 Then add **Bosch Dry** from **Settings → Devices & Services → Add Integration**.
-Enter the SingleKey ID account name, open the authorization URL shown by the
-form, then enter the `code` and `state` values from the redirect URL. The
-account must have the dry device commissioned in HomeCom Easy.
+Enter the SingleKey ID account name, then open the authorization URL shown by
+the form in a private window on a desktop browser. Before signing in, open the
+browser's Developer Tools (`F12`) and select **Network**. After you sign in,
+find the redirect request containing `code=` and copy its `code` and `state`
+values into Home Assistant. The browser may fail to open the HomeCom app after
+sign-in; this is expected. The code is single-use and expires quickly, so enter
+both values promptly. See [detailed authorization steps](docs/getting-started.md#find-the-authorization-code-and-state)
+for more help. The account must have the dry device commissioned in HomeCom
+Easy.
 
 SingleKey ID may allow only one active HomeCom session per account. If Bosch
 HomeCom or another integration is already using that account, use a dedicated
