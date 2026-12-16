@@ -43,8 +43,13 @@ it at the service that issued it.
 ## Snyk dependency scanning
 
 The GitHub Actions pipeline runs Snyk against the Python development, test, and
-documentation requirements. It fails on high or critical findings. The
-repository's Actions secret `SNYK_TOKEN` is available to the workflow.
+documentation requirements. High and critical findings in the development and
+documentation dependencies fail the workflow. The test-environment scan is
+report-only because `pytest-homeassistant` installs Home Assistant and its
+host dependencies, which are not shipped with this integration. Findings
+remain visible in the Actions log so they can be revisited when the upstream
+test environment is updated. The repository's Actions secret `SNYK_TOKEN` is
+available to the workflow.
 
 If you set up a fork or replace the token, obtain an API token from Snyk and
 add it under **Settings → Secrets and variables → Actions** as `SNYK_TOKEN`.
