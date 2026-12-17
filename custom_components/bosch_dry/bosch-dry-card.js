@@ -14,11 +14,11 @@ function iconElement(name) {
 }
 
 const rows = [
-  ["room_temperature", "Room temperature", "Raumtemperatur", "mdi:thermometer"],
-  ["water_tank_full", "Water tank full", "Wassertank voll", "mdi:water-alert"],
-  ["defrosting", "Defrosting", "Abtauen", "mdi:snowflake-melt"],
-  ["condensate_pump", "Condensate pump", "Kondensatpumpe", "mdi:pump"],
-  ["idle", "Idle", "Leerlauf", "mdi:pause-circle-outline"],
+  ["sensor:room_temperature", "Room temperature", "Raumtemperatur", "mdi:thermometer"],
+  ["binary_sensor:water_tank_full", "Water tank full", "Wassertank voll", "mdi:water-alert"],
+  ["binary_sensor:defrosting", "Defrosting", "Abtauen", "mdi:snowflake-melt"],
+  ["binary_sensor:condensate_pump", "Condensate pump", "Kondensatpumpe", "mdi:pump"],
+  ["binary_sensor:idle", "Idle", "Leerlauf", "mdi:pause-circle-outline"],
 ];
 
 const german = (hass) => hass.language?.startsWith("de");
@@ -27,29 +27,36 @@ const deviceName = (device) => device?.name_by_user || device?.name || "Bosch Dr
 function devices(hass) {
   return Object.values(hass.entities || {}).filter((entry) =>
     entry.platform === "bosch_dry" && entry.device_id &&
-    entry.entity_id.startsWith("humidifier.") && hass.states[entry.entity_id]
+    entry.entity_id.startsWith("humidifier.") && entry.translation_key === "dehumidifier" &&
+    hass.states[entry.entity_id]
   );
 }
 
-function cardConfig(hass, deviceId) {
-  const main = devices(hass).find((entry) => entry.device_id === deviceId);
-  if (!main) return null;
+function deviceEntries(hass, deviceId) {
+  if (!deviceId) return [];
+  return Object.values(hass.entities || {}).filter((entry) =>
+    entry.platform === "bosch_dry" && entry.device_id === deviceId
+  );
+}
+
+function cardConfig(hass, deviceId, entries) {
   const fields = new Map();
-  for (const entry of Object.values(hass.entities)) {
-    if (entry.platform === "bosch_dry" && entry.device_id === deviceId &&
-        hass.states[entry.entity_id]) {
-      fields.set(entry.translation_key, entry.entity_id);
-    }
+  for (const { entity_id, translation_key } of entries) {
+    if (!hass.states[entity_id]) continue;
+    const domain = entity_id.split(".")[0];
+    fields.set(domain + ":" + translation_key, entity_id);
   }
+  const main = fields.get("humidifier:dehumidifier");
+  if (!main) return null;
   const dial = {
     type: "humidifier",
-    entity: main.entity_id,
+    entity: main,
     name: deviceName(hass.devices?.[deviceId]),
   };
   const controls = [
-    [main.entity_id, german(hass) ? "Luftentfeuchter" : "Dehumidifier", "mdi:power"],
-    [fields.get("child_lock"), german(hass) ? "Kindersicherung" : "Child lock", "mdi:human-child"],
-    [fields.get("display"), "Display", "mdi:monitor"],
+    [main, german(hass) ? "Luftentfeuchter" : "Dehumidifier", "mdi:power"],
+    [fields.get("switch:child_lock"), german(hass) ? "Kindersicherung" : "Child lock", "mdi:human-child"],
+    [fields.get("switch:display"), "Display", "mdi:monitor"],
   ].filter(([entity]) => entity);
   const entities = rows.filter(([key]) => fields.has(key)).map(([key, en, de, icon]) =>
     ({ entity: fields.get(key), name: german(hass) ? de : en, icon })
@@ -144,53 +151,63 @@ class BoschDryCard extends HTMLElement {
     const hass = this._hass;
     if (!this._helpers || !hass || !this._config) return;
     const id = this._config.device_id;
-    // Keep the native dial mounted during state changes and user interactions.
-    if (this._registry !== hass.entities || this._devices !== hass.devices ||
-        this._language !== hass.language || this._id !== id || !this._card ||
-        this._missing?.some((entity) => hass.states[entity])) {
-      const config = cardConfig(hass, id);
-      if (!config) {
-        this._card = null;
-        this.shadowRoot.textContent = german(hass)
-          ? "Kein Luftentfeuchter verfügbar. Bitte ein Bosch Dry Gerät auswählen."
-          : "No dehumidifier available. Select a Bosch Dry device.";
-        return;
-      }
+    // Watch only this device between registry changes. Preserve the native
+    // dial (and keyboard focus) while readings and unrelated entities change.
+    const registryChanged = !this._entries || this._registry !== hass.entities || this._id !== id;
+    if (registryChanged) {
+      this._entries = deviceEntries(hass, id);
       this._registry = hass.entities;
-      this._devices = hass.devices;
-      this._language = hass.language;
       this._id = id;
-      this._missing = Object.values(hass.entities)
-        .filter((entry) => entry.device_id === id && !hass.states[entry.entity_id])
-        .map((entry) => entry.entity_id);
-      const style = document.createElement("style");
-      style.textContent = styles;
-      const panel = document.createElement("ha-card");
-      this._card = this._helpers.createCardElement(config.dial);
-      this._card.className = "dial";
-      panel.append(this._card);
-      this._error = document.createElement("div");
-      this._error.setAttribute("role", "alert");
-      this._modes = this._createModes(panel, config.dial.entity);
-      const controls = document.createElement("div");
-      controls.className = "controls";
-      panel.append(controls);
-      this._controls = config.controls.map(([entity, name, icon]) =>
-        this._createControl(controls, entity, name, icon)
-      );
-      panel.append(this._error);
-      this.shadowRoot.replaceChildren(style, panel);
-      this._statusRows = config.status?.entities.length ?? 0;
-      this._status = config.status ? this._helpers.createCardElement(config.status) : null;
-      if (this._status) {
-        this._status.className = "status";
-        this.shadowRoot.append(this._status);
-      }
     }
+    const presence = this._entries.map(({ entity_id }) => Boolean(hass.states[entity_id]));
+    if (registryChanged || this._device !== hass.devices?.[id] ||
+        this._language !== hass.language || !this._presence ||
+        presence.some((present, i) => present !== this._presence[i])) {
+      this._presence = presence;
+      this._device = hass.devices?.[id];
+      this._language = hass.language;
+      this._mount(cardConfig(hass, id, this._entries));
+    }
+    if (!this._card) return;
     this._card.hass = hass;
     if (this._status) this._status.hass = hass;
     this._syncModes(this._modes);
     for (const control of this._controls) this._syncControl(control);
+  }
+
+  _mount(config) {
+    if (!config) {
+      this._card = this._status = this._modes = null;
+      this._controls = [];
+      this._statusRows = 0;
+      this.shadowRoot.textContent = german(this._hass)
+        ? "Kein Luftentfeuchter verfügbar. Bitte ein Bosch Dry Gerät auswählen."
+        : "No dehumidifier available. Select a Bosch Dry device.";
+      return;
+    }
+    const style = document.createElement("style");
+    style.textContent = styles;
+    const panel = document.createElement("ha-card");
+    this._card = this._helpers.createCardElement(config.dial);
+    this._card.className = "dial";
+    panel.append(this._card);
+    this._error = document.createElement("div");
+    this._error.setAttribute("role", "alert");
+    this._modes = this._createModes(panel, config.dial.entity);
+    const controls = document.createElement("div");
+    controls.className = "controls";
+    panel.append(controls);
+    this._controls = config.controls.map(([entity, name, icon]) =>
+      this._createControl(controls, entity, name, icon)
+    );
+    panel.append(this._error);
+    this.shadowRoot.replaceChildren(style, panel);
+    this._statusRows = config.status?.entities.length ?? 0;
+    this._status = config.status ? this._helpers.createCardElement(config.status) : null;
+    if (this._status) {
+      this._status.className = "status";
+      this.shadowRoot.append(this._status);
+    }
   }
 
   _createModes(panel, entity) {
@@ -218,7 +235,7 @@ class BoschDryCard extends HTMLElement {
   _syncModes(selector) {
     const state = this._hass.states[selector.entity];
     const attributes = state?.attributes;
-    const available = attributes?.available_modes ?? [];
+    const available = Array.isArray(attributes?.available_modes) ? attributes.available_modes : [];
     let visible = false;
     for (const [mode, button] of selector.buttons) {
       button.hidden = !available.includes(mode);
@@ -231,7 +248,7 @@ class BoschDryCard extends HTMLElement {
 
   async _setMode(selector, mode) {
     const button = selector.buttons.get(mode);
-    if (button.hidden || button.disabled ||
+    if (selector !== this._modes || button.hidden || button.disabled ||
         this._hass.states[selector.entity]?.attributes?.mode === mode) return;
     const error = this._error;
     error.textContent = "";
@@ -290,7 +307,7 @@ class BoschDryCard extends HTMLElement {
 
   async _toggle(control) {
     const state = this._hass.states[control.entity]?.state;
-    if (control.pending || !["on", "off"].includes(state)) return;
+    if (!this._controls.includes(control) || control.pending || !["on", "off"].includes(state)) return;
     const value = state === "on" ? "off" : "on";
     const error = this._error;
     error.textContent = "";

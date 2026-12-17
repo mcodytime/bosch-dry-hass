@@ -1,9 +1,11 @@
 """Helpers for parsing Bosch device metadata."""
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, TypeGuard
 
-from .const import DRY_MODELS
+from homecom_alt import decode_jwt_sub
+
+from .const import DRY_MODELS, DRY_MODES
 
 
 def device_model(info: object) -> str | None:
@@ -34,3 +36,69 @@ def state_block(metadata: object) -> dict[str, Any]:
         return {}
     state = shadows.get("state")
     return dict(state) if isinstance(state, Mapping) else {}
+
+
+def valid_topic_segment(value: object) -> bool:
+    """Require one nonempty literal MQTT topic level."""
+    return (
+        isinstance(value, str)
+        and bool(value)
+        and value.isprintable()
+        and value == value.strip()
+        and not any(char in value for char in "/+#")
+    )
+
+
+def device_serials(devices: object) -> set[str]:
+    """Use the same validated device list during authorization and setup."""
+    if not isinstance(devices, list):
+        return set()
+    return {
+        serial
+        for device in devices
+        if isinstance(device, Mapping)
+        and device.get("deviceType") == "bacon_rac"
+        and isinstance(serial := device.get("deviceId"), str)
+        and valid_topic_segment(serial)
+    }
+
+
+def account_subject(token: object) -> str | None:
+    """Read the broker identifier from a Bosch-issued token, never validate it here."""
+    if not isinstance(token, str):
+        return None
+    subject = decode_jwt_sub(token)
+    return subject if valid_topic_segment(subject) else None
+
+
+def reported_fields(previous: dict[str, Any], update: object) -> dict[str, Any]:
+    """Merge only device-confirmed controls. Ignore mode-specific null values."""
+    result = previous.copy()
+    if not isinstance(update, Mapping):
+        return result
+    for key in ("powerEnabled", "displayEnabled", "childLockEnabled"):
+        value = update.get(key)
+        if isinstance(value, bool):
+            result[key] = value
+    humidity = update.get("humiditySetpoint")
+    if valid_percentage(humidity):
+        result["humiditySetpoint"] = humidity
+    mode = update.get("opMode")
+    if mode in DRY_MODES:
+        result["opMode"] = mode
+    if "customTitle" in update:
+        title = update["customTitle"]
+        if isinstance(title, str) and title.strip() and title.strip().isprintable():
+            result["customTitle"] = title.strip()
+        else:
+            result.pop("customTitle", None)
+    return result
+
+
+def valid_percentage(value: object) -> TypeGuard[int | float]:
+    """Accept finite humidity values only, excluding booleans."""
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and 0 <= value <= 100
+    )

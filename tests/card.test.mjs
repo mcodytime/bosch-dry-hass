@@ -196,3 +196,41 @@ test("mode buttons follow device capabilities and confirmed mode", async () => {
   await buttons.get("night").onclick();
   assert.equal(calls.length, 0);
 });
+
+test("drop stale controls when a state disappears or the selected device changes", async () => {
+  const hass = fixture();
+  const calls = [];
+  hass.callService = async (...args) => calls.push(args);
+  const card = new Card();
+  card.setConfig({ device_id: "a" });
+  card.hass = hass;
+  await card.connectedCallback();
+  const previous = card._controls[2].button;
+  delete hass.states["switch.renamed_1"];
+  card.hass = hass;
+  assert.equal(card._controls.length, 2);
+  const oldPower = card._controls[0].button;
+  card.setConfig({ device_id: "b" });
+  await previous.onclick();
+  await oldPower.onclick();
+  assert.equal(calls.length, 0);
+  delete hass.states["humidifier.renamed_8"];
+  card.hass = hass;
+  assert.equal(card._card, null);
+  assert.equal(card._controls.length, 0);
+});
+
+test("ignore mismatched domains and malformed mode lists", async () => {
+  const hass = fixture();
+  hass.entities["sensor.wrong"] = {
+    device_id: "a", entity_id: "sensor.wrong", translation_key: "display", platform: "bosch_dry",
+  };
+  hass.states["sensor.wrong"] = { state: "on" };
+  hass.states["humidifier.renamed_0"].attributes = { available_modes: "auto" };
+  const card = new Card();
+  card.setConfig({ device_id: "a" });
+  card.hass = hass;
+  await card.connectedCallback();
+  assert.equal(card._controls[2].entity, "switch.renamed_1");
+  assert.ok(card._modes.group.hidden);
+});

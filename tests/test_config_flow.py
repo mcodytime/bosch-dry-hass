@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import base64
 import hashlib
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
-from homeassistant.config_entries import SOURCE_USER
+import pytest
+from pytest_homeassistant.common import MockConfigEntry
+from homeassistant.config_entries import SOURCE_USER, SOURCE_REAUTH
 from homeassistant.const import CONF_CODE, CONF_USERNAME
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
@@ -32,12 +33,16 @@ async def test_authorization_creates_entry_for_account_with_bacon_device(
         return_value={"access_token": "access-token", "refresh_token": "refresh-token"}
     )
     session = Mock()
-    session.token_manager = SimpleNamespace(token="access-token")
+    session.async_authenticate = AsyncMock(return_value="access-token")
     session.async_start = AsyncMock()
     session.async_stop = AsyncMock()
     coordinator = Mock()
     coordinator.async_config_entry_first_refresh = AsyncMock()
     with (
+        patch(
+            "custom_components.bosch_dry.config_flow.account_subject",
+            return_value="account",
+        ),
         patch(
             "custom_components.bosch_dry.config_flow.HomeComAlt.create",
             new=AsyncMock(return_value=client),
@@ -197,3 +202,98 @@ async def test_authorization_rejects_incomplete_token_response(
 
     assert result["type"] is FlowResultType.FORM
     assert result["errors"]["base"] == "invalid_auth"
+
+
+@pytest.mark.parametrize("same_account", [True, False])
+async def test_reauth_checks_bosch_account(
+    hass: HomeAssistant, enable_custom_integrations: None, same_account: bool
+) -> None:
+    """Only save new credentials for the account already tied to this entry."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="original@example.com",
+        data={
+            CONF_USERNAME: "original@example.com",
+            CONF_TOKEN: "original",
+            CONF_REFRESH_TOKEN: "old",
+        },
+    )
+    entry.add_to_hass(hass)
+    with (
+        patch(
+            "custom_components.bosch_dry.config_flow.BoschDryConfigFlow._async_exchange_code",
+            new=AsyncMock(return_value=("new", "rotated")),
+        ),
+        patch(
+            "custom_components.bosch_dry.config_flow.async_get_bacon_devices",
+            new=AsyncMock(
+                return_value=[{"deviceId": "DRY-1", "deviceType": "bacon_rac"}]
+            ),
+        ),
+        patch(
+            "custom_components.bosch_dry.config_flow.account_subject",
+            side_effect=lambda token: "original" if same_account else token,
+        ),
+        patch.object(
+            hass.config_entries, "async_reload", new=AsyncMock()
+        ) as reload_entry,
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN,
+            context={"source": SOURCE_REAUTH, "entry_id": entry.entry_id},
+            data=entry.data,
+        )
+        state = parse_qs(
+            urlsplit(result["description_placeholders"]["login_url"]).query
+        )["state"][0]
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], user_input={CONF_CODE: "auth-code", CONF_STATE: state}
+        )
+        await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == (
+        "reauth_successful" if same_account else "wrong_account"
+    )
+    assert entry.data[CONF_TOKEN] == ("new" if same_account else "original")
+    assert entry.data[CONF_REFRESH_TOKEN] == ("rotated" if same_account else "old")
+    assert reload_entry.await_count == int(same_account)
+
+
+async def test_account_alias_does_not_create_second_session(
+    hass: HomeAssistant, enable_custom_integrations: None
+) -> None:
+    """Compare the account identity even when the user types a different name."""
+    entry = MockConfigEntry(
+        domain=DOMAIN, unique_id="first", data={CONF_TOKEN: "original"}
+    )
+    entry.add_to_hass(hass)
+    with (
+        patch(
+            "custom_components.bosch_dry.config_flow.BoschDryConfigFlow._async_exchange_code",
+            new=AsyncMock(return_value=("new", "rotated")),
+        ),
+        patch(
+            "custom_components.bosch_dry.config_flow.async_get_bacon_devices",
+            new=AsyncMock(
+                return_value=[{"deviceId": "DRY-1", "deviceType": "bacon_rac"}]
+            ),
+        ),
+        patch(
+            "custom_components.bosch_dry.config_flow.account_subject",
+            return_value="same-account",
+        ),
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": SOURCE_USER}
+        )
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], user_input={CONF_USERNAME: "alias"}
+        )
+        state = parse_qs(
+            urlsplit(result["description_placeholders"]["login_url"]).query
+        )["state"][0]
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], user_input={CONF_CODE: "code", CONF_STATE: state}
+        )
+    assert result["reason"] == "already_configured"
+    assert hass.config_entries.async_entries(DOMAIN) == [entry]

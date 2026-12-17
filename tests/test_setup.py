@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock, call, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -23,7 +22,7 @@ async def test_setup_creates_coordinators_only_for_bacon_devices(
     entry = MockConfigEntry(domain=DOMAIN, data={})
     entry.add_to_hass(hass)
     session = Mock()
-    session.token_manager = SimpleNamespace(token="access-token")
+    session.async_authenticate = AsyncMock(return_value="access-token")
     session.async_start = AsyncMock()
     session.async_stop = AsyncMock()
     created: list[str] = []
@@ -74,20 +73,16 @@ async def test_setup_creates_coordinators_only_for_bacon_devices(
 
     assert created == ["A-DRY", "M-UNKNOWN", "Z-CLIMATE"]
     assert len(entry.runtime_data) == 3
-    session.client.restrict_to_serials.assert_has_calls(
-        [
-            call({"A-DRY", "M-UNKNOWN", "Z-CLIMATE"}),
-            call({"A-DRY", "M-UNKNOWN"}),
-        ]
-    )
-    assert entry.runtime_data[2].data == DryState(info=dry_info("climate_6000i"))
+    session.async_start.assert_awaited_once_with({"A-DRY", "M-UNKNOWN", "Z-CLIMATE"})
+    for coordinator in entry.runtime_data:
+        coordinator.async_config_entry_first_refresh.assert_awaited_once()
     assert forward.await_args.args[1] == [
         "humidifier",
         "sensor",
         "binary_sensor",
         "switch",
     ]
-    session.async_start.assert_awaited_once()
+    session.async_authenticate.assert_awaited_once()
     session.async_stop.assert_not_awaited()
 
 
@@ -98,7 +93,7 @@ async def test_setup_stops_session_when_no_bacon_devices_remain(
     entry = MockConfigEntry(domain=DOMAIN, data={})
     entry.add_to_hass(hass)
     session = Mock()
-    session.token_manager = SimpleNamespace(token="access-token")
+    session.async_authenticate = AsyncMock(return_value="access-token")
     session.async_start = AsyncMock()
     session.async_stop = AsyncMock()
 
@@ -112,7 +107,7 @@ async def test_setup_stops_session_when_no_bacon_devices_remain(
         with pytest.raises(ConfigEntryNotReady):
             await async_setup_entry(hass, entry)
 
-    session.async_start.assert_awaited_once()
+    session.async_start.assert_not_awaited()
     session.async_stop.assert_awaited_once()
 
 

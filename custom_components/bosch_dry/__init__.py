@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from pathlib import Path
 
 from aiohttp import ClientError
@@ -15,12 +14,17 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.setup import async_when_setup
-from homecom_alt import ApiError, AuthFailedError, async_get_bacon_devices
-from homecom_alt.const import BACON_DEFAULT_REGION
+from homecom_alt import (
+    ApiError,
+    AuthFailedError,
+    InvalidSensorDataError,
+    async_get_bacon_devices,
+)
 
-from .bacon import device_model, is_dry_model
-from .const import CONF_REGION, DOMAIN, PLATFORMS
-from .coordinator import BaconSession, DryCoordinator, DryState
+from .bacon import device_serials
+from .const import DOMAIN, PLATFORMS
+from .coordinator import DryCoordinator
+from .session import BaconSession
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 CARD_URL = "/bosch_dry/bosch-dry-card.js"
@@ -41,6 +45,26 @@ async def _async_register_card(hass: HomeAssistant, component: str) -> None:
     frontend.add_extra_js_url(hass, CARD_URL)
 
 
+async def _async_start_account(hass: HomeAssistant, session: BaconSession) -> set[str]:
+    """Discover the account's devices before subscribing to MQTT."""
+    try:
+        token = await session.async_authenticate()
+        devices = await async_get_bacon_devices(
+            async_get_clientsession(hass),
+            token,
+            session.region,
+        )
+        serials = device_serials(devices)
+        if not serials:
+            raise ConfigEntryNotReady("No Matter-connected Bosch devices were found")
+        await session.async_start(serials)
+        return serials
+    except AuthFailedError as error:
+        raise ConfigEntryAuthFailed from error
+    except (ApiError, ClientError, InvalidSensorDataError, OSError) as error:
+        raise ConfigEntryNotReady from error
+
+
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry[list[DryCoordinator]]
 ) -> bool:
@@ -48,57 +72,12 @@ async def async_setup_entry(
     session = BaconSession(hass, entry)
     setup_complete = False
     try:
-        try:
-            await session.async_start()
-            token_manager = session.token_manager
-            if token_manager is None:
-                raise ConfigEntryNotReady("Bosch authentication did not initialize")
-            devices = await async_get_bacon_devices(
-                async_get_clientsession(hass),
-                token_manager.token,
-                entry.data.get(CONF_REGION) or BACON_DEFAULT_REGION,
-            )
-        except ConfigEntryAuthFailed:
-            raise
-        except AuthFailedError as error:
-            entry.async_start_reauth(hass)
-            raise ConfigEntryAuthFailed from error
-        except (ApiError, ClientError, OSError, TimeoutError) as error:
-            raise ConfigEntryNotReady from error
-
-        serials: set[str] = set()
-        for device in devices:
-            if (
-                not isinstance(device, Mapping)
-                or device.get("deviceType") != "bacon_rac"
-            ):
-                continue
-            serial = device.get("deviceId")
-            if isinstance(serial, str) and serial:
-                serials.add(serial)
-        if not serials:
-            raise ConfigEntryNotReady("No Matter-connected Bosch devices were found")
-
-        session.client.restrict_to_serials(serials)
+        serials = await _async_start_account(hass, session)
         coordinators = [
             DryCoordinator(hass, entry, session, serial) for serial in sorted(serials)
         ]
         for coordinator in coordinators:
             await coordinator.async_config_entry_first_refresh()
-
-        session.client.restrict_to_serials(
-            {
-                coordinator.serial
-                for coordinator in coordinators
-                if is_dry_model(coordinator.data.info)
-                or device_model(coordinator.data.info) is None
-            }
-        )
-        for coordinator in coordinators:
-            if device_model(coordinator.data.info) is not None and not is_dry_model(
-                coordinator.data.info
-            ):
-                coordinator.data = DryState(info=coordinator.data.info)
 
         entry.runtime_data = coordinators
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

@@ -32,4 +32,4 @@ repository-structure
 
 - [Source code on GitHub](https://github.com/mcodytime/bosch-dry-hass)
 - [Report an issue](https://github.com/mcodytime/bosch-dry-hass/issues)
-- [Contribution guide](https://github.com/mcodytime/bosch-dry-hass/blob/feat/bosch-dry-integration/CONTRIBUTING.md)
+- [Contribution guide](https://github.com/mcodytime/bosch-dry-hass/blob/main/CONTRIBUTING.md)

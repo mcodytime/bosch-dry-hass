@@ -1,0 +1,22 @@
+# Bosch Dry changelog
+
+## 0.2.0 (unreleased)
+
+### New features
+
+- Control the child lock and display independently on Bosch Dry 6000i and 8000i devices.
+- See the detected model and HomeCom Easy device name. Names assigned in Home Assistant take priority.
+- Add the bundled Bosch Dry dashboard card with the native humidity dial, mode selection, power, child lock, display and a separate status panel.
+
+### Reliability and privacy
+
+- Check the Bosch account during reauthorization and token rotation.
+- Limit the MQTT cache to the required device fields and remove unsupported appliances after identification.
+- Recover from temporary connection failures, respect read-only controls and validate humidity targets.
+
+### Updating from 0.1.0
+
+Update the entire integration directory, including the JavaScript file. Restart
+Home Assistant and reload open dashboard tabs. Existing entity unique IDs remain
+unchanged. To add the optional card, edit the dashboard, choose **Add card →
+Bosch Dry**, and select your device. No separate frontend installation is needed.

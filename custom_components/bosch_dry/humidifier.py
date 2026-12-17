@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from typing import Any
 
 from homeassistant.components.humidifier import (
@@ -16,6 +15,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from .bacon import valid_percentage
 from .const import DRY_MODES
 from .coordinator import DryCoordinator
 from .entity import DryControl, add_dry_model_entities
@@ -63,33 +63,38 @@ class BoschDryHumidifier(DryControl, HumidifierEntity):
         value = self._reported.get("humiditySetpoint")
         return value if type(value) in (int, float) else None
 
-    def _bound(self, name: str, default: float) -> float:
-        """Return a numeric humidity limit or the supplied fallback."""
-        capability = self._metadata.get("humiditySetpoint", {})
-        value = capability.get(name) if isinstance(capability, dict) else None
-        if (
-            isinstance(value, bool)
-            or not isinstance(value, (int, float))
-            or not math.isfinite(value)
-        ):
+    @property
+    def _limits(self) -> tuple[int, int, int]:
+        """Accept only usable whole-percent ranges for the integer HA service."""
+        capability = self._metadata.get("humiditySetpoint")
+        if not isinstance(capability, dict):
+            return 40, 70, 5
+
+        def percent(key: str, default: int) -> int:
+            value = capability.get(key)
+            if valid_percentage(value) and float(value).is_integer():
+                return int(value)
             return default
-        return float(value)
+
+        low, high, step = percent("min", 40), percent("max", 70), percent("step", 5)
+        if low >= high:
+            return 40, 70, 5
+        return low, high, step or 5
 
     @property
     def min_humidity(self) -> float:
         """Return the lowest supported humidity target."""
-        return self._bound("min", 40)
+        return self._limits[0]
 
     @property
     def max_humidity(self) -> float:
         """Return the highest supported humidity target."""
-        return self._bound("max", 70)
+        return self._limits[1]
 
     @property
     def target_humidity_step(self) -> float:
         """Return the device's humidity target increment."""
-        step = self._bound("step", 5)
-        return step if step > 0 else 5
+        return self._limits[2]
 
     @property
     def available_modes(self) -> list[str]:
@@ -137,15 +142,14 @@ class BoschDryHumidifier(DryControl, HumidifierEntity):
 
     async def async_set_humidity(self, humidity: int) -> None:
         """Set a supported humidity target, switching from laundry if needed."""
-        if type(humidity) not in (int, float) or not math.isfinite(humidity):
-            raise ServiceValidationError("Target humidity must be a finite number")
-        step = self.target_humidity_step
-        if not self.min_humidity <= humidity <= self.max_humidity:
+        if not valid_percentage(humidity) or not float(humidity).is_integer():
+            raise ServiceValidationError("Target humidity must be a whole percentage")
+        low, high, step = self._limits
+        if not low <= humidity <= high:
             raise ServiceValidationError(
                 "Target humidity is outside the supported range"
             )
-        offset = (humidity - self.min_humidity) / step
-        if not math.isclose(offset, round(offset)):
+        if (humidity - low) % step:
             raise ServiceValidationError(f"Target humidity must use {step:g}% steps")
         payload: dict[str, Any] = {"humiditySetpoint": int(humidity)}
         if self.mode == "laundry":

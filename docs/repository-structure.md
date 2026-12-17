@@ -24,7 +24,9 @@ aus `custom_components/<domain>`; hier ist die Domain `bosch_dry`.
 │   ├── entity.py
 │   ├── humidifier.py
 │   ├── manifest.json
+│   ├── mqtt.py
 │   ├── sensor.py
+│   ├── session.py
 │   └── switch.py
 ├── docs/repository-structure.md
 ├── tests/
@@ -53,8 +55,9 @@ Integration:
   werden Bosch-Geräte gesucht und ihre Coordinatoren eingerichtet.
 - `config_flow.py` führt durch Anmeldung und erneute Autorisierung des Bosch-
   Kontos.
-- `coordinator.py` verwaltet die gemeinsame MQTT-Verbindung, erneuert Tokens
-  und hält den Zustand jedes Geräts aktuell.
+- `session.py` verwaltet Anmeldung, Tokenwechsel und die gemeinsame Verbindung pro Konto.
+- `mqtt.py` filtert empfangene Geräteinformationen, Messwerte und Fähigkeiten.
+- `coordinator.py` führt Abfragen und MQTT-Updates für jeweils ein Gerät zusammen.
 - `bacon.py` liest die von Bosch gemeldeten Gerätedaten und erkennt unterstützte
   Modellkennungen.
 - `entity.py` registriert Entitäten erst, wenn ein Coordinator ein unterstütztes

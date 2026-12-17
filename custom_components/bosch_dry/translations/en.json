@@ -21,7 +21,10 @@
     },
     "abort": {
       "no_bacon_devices": "No Matter-connected Bosch devices were found.",
-      "already_configured": "This account is already configured."
+      "already_configured": "This account is already configured.",
+      "wrong_account": "Sign in with the Bosch account originally configured.",
+      "invalid_token": "Missing Bosch account identifier. Start sign-in again.",
+      "reauth_successful": "The Bosch account was reauthorized."
     }
   },
   "entity": {

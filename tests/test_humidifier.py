@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 from homeassistant.components.humidifier import HumidifierAction, HumidifierDeviceClass
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 from custom_components.bosch_dry.const import DRY_MODES
 from custom_components.bosch_dry.coordinator import DryState
@@ -136,7 +136,9 @@ async def test_setting_humidity_in_laundry_switches_to_auto(
     )
 
 
-@pytest.mark.parametrize("humidity", [35, 75, 42, 52.5])
+@pytest.mark.parametrize(
+    "humidity", [35, 75, 42, 52.5, 49.999999999, float("inf"), float("nan"), True]
+)
 async def test_invalid_humidity_target_is_rejected(
     coordinator: CoordinatorStub, humidity: float
 ) -> None:
@@ -175,4 +177,37 @@ async def test_power_commands_send_desired_state(coordinator: CoordinatorStub) -
     assert coordinator.session.client.async_set_desired.await_args_list[1].args == (
         coordinator.serial,
         {"powerEnabled": True},
+    )
+
+
+async def test_power_read_only_is_respected(coordinator: CoordinatorStub) -> None:
+    """Respect power restrictions before requesting any broker connection."""
+    coordinator.data.metadata["shadows"]["state"]["powerEnabled"] = {"ro": True}
+    with pytest.raises(ServiceValidationError, match="read-only"):
+        await BoschDryHumidifier(coordinator).async_turn_off()
+    coordinator.session.async_ensure_connected.assert_not_awaited()
+    coordinator.session.client.async_set_desired.assert_not_awaited()
+
+
+async def test_broker_failure_blocks_publish(coordinator: CoordinatorStub) -> None:
+    """A failed reconnect must not be followed by a write or a refresh."""
+    coordinator.session.async_ensure_connected.side_effect = TimeoutError
+    with pytest.raises(HomeAssistantError, match="Could not send"):
+        await BoschDryHumidifier(coordinator).async_turn_on()
+    coordinator.session.client.async_set_desired.assert_not_awaited()
+    coordinator.async_request_refresh.assert_not_awaited()
+
+
+def test_malformed_limits_do_not_break_dial(coordinator: CoordinatorStub) -> None:
+    """Reject inverted limits and unusable step sizes from metadata."""
+    coordinator.data.metadata["shadows"]["state"]["humiditySetpoint"] = {
+        "min": 70,
+        "max": 40,
+        "step": 0,
+    }
+    entity = BoschDryHumidifier(coordinator)
+    assert (entity.min_humidity, entity.max_humidity, entity.target_humidity_step) == (
+        40,
+        70,
+        5,
     )

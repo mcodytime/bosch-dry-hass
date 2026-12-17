@@ -16,8 +16,20 @@ Configuration flow
 .. automodule:: custom_components.bosch_dry.config_flow
    :members:
 
-Coordinator and device session
-------------------------------
+Account session
+---------------
+
+.. automodule:: custom_components.bosch_dry.session
+   :members:
+
+MQTT cache
+----------
+
+.. automodule:: custom_components.bosch_dry.mqtt
+   :members:
+
+Device coordinator
+------------------
 
 .. automodule:: custom_components.bosch_dry.coordinator
    :members:
