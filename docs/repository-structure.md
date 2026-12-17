@@ -12,6 +12,8 @@ aus `custom_components/<domain>`; hier ist die Domain `bosch_dry`.
 │   ├── dependabot.yml
 │   └── workflows/validate.yml
 ├── custom_components/bosch_dry/
+│   ├── LICENSE
+│   ├── NOTICE
 │   ├── brand/icon.png
 │   ├── translations/
 │   ├── __init__.py
@@ -75,7 +77,9 @@ Integration:
   gemeinsam verwendete Konstanten.
 - `translations/de.json` und `translations/en.json` enthalten die deutschen und
   englischen Namen der Entitäten und Konfigurationsschritte.
-- `brand/icon.png` enthält das Integrationssymbol.
+- `brand/icon.png` zeigt einen Wassertropfen mit Luftlinien. Das Symbol
+  wurde mit dem [ersten Integrations-Commit](https://github.com/mcodytime/bosch-dry-hass/commit/9712eee7ba5be99f3073eed5840271543c6496849b28a03281e85d99aa74a0f7)
+  hinzugefügt. Die ältere Herkunft ist im Repository nicht dokumentiert.
 
 Der Ablauf ist: `config_flow.py` legt einen Konfigurationseintrag an,
 `__init__.py` startet dessen Sitzung, `coordinator.py` sammelt Gerätedaten,
@@ -112,4 +116,7 @@ Python-Paket; `conftest.py` stellt gemeinsame Testobjekte und Fixtures bereit.
   Veröffentlichung.
 - `README.md` beschreibt Installation und Nutzung. `CONTRIBUTING.md` enthält
   Hinweise für Beiträge.
-- `LICENSE` enthält die MIT-Lizenz. `NOTICE` dokumentiert die Code-Attribution.
+- `LICENSE` enthält die MIT-Lizenz. `NOTICE` nennt die ursprünglichen Projekte.
+  Beide Dateien liegen zusätzlich im Integrationsordner, damit sie bei einer
+  Installation über HACS oder durch manuelles Kopieren erhalten bleiben.
+  Die Tests prüfen die Kopien auf bytegenaue Übereinstimmung.

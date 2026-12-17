@@ -1,5 +1,9 @@
 # Bosch Dry
 
+> **Unofficial community integration.** This project is independent of Bosch.
+> Bosch does not endorse, sponsor or support it. Product names and trademarks
+> are used solely to identify compatible products and services.
+
 [Documentation](https://mcodytime.github.io/bosch-dry-hass/) · [Repository](https://github.com/mcodytime/bosch-dry-hass)
 
 Home Assistant custom integration for Bosch 6000i and 8000i dehumidifiers
@@ -33,7 +37,6 @@ does not provide them, the integration uses 40–70% in 5% steps.
 - Internet access to Bosch HomeCom and its MQTT service.
 
 The integration uses `homecom_alt` 1.11.0 to communicate with Bosch services.
-It is a community project and is not affiliated with or supported by Bosch.
 
 ## Installation
 
@@ -103,7 +106,10 @@ See the [online documentation](https://mcodytime.github.io/bosch-dry-hass/) for 
 
 ## License and attribution
 
-This project is distributed under the MIT License. Parts of the entity behavior
-were adapted from the MIT-licensed
-[`bosch-homecom-hass`](https://github.com/serbanb11/bosch-homecom-hass) project.
-See [NOTICE](NOTICE) for attribution.
+Bosch Dry is distributed under the [MIT License](LICENSE). It includes
+code adapted from [bosch-homecom-hass](https://github.com/serbanb11/bosch-homecom-hass)
+and uses [homecom_alt](https://github.com/serbanb11/homecom_alt) as a separate
+dependency. Both projects are MIT-licensed by serbanb11.
+
+See [NOTICE](NOTICE) for credits. Keep `LICENSE` and `NOTICE` with
+the integration when copying or redistributing it.
