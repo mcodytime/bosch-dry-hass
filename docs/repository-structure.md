@@ -11,6 +11,7 @@ aus `custom_components/<domain>`; hier ist die Domain `bosch_dry`.
 ├── .github/
 │   ├── dependabot.yml
 │   └── workflows/validate.yml
+├── assets/bosch-dry.svg
 ├── custom_components/bosch_dry/
 │   ├── LICENSE
 │   ├── NOTICE
@@ -77,18 +78,12 @@ Integration:
   gemeinsam verwendete Konstanten.
 - `translations/de.json` und `translations/en.json` enthalten die deutschen und
   englischen Namen der Entitäten und Konfigurationsschritte.
-- `brand/icon.png` zeigt einen Wassertropfen mit Luftlinien. Das Symbol
-  wurde mit dem [ersten Integrations-Commit](https://github.com/mcodytime/bosch-dry-hass/commit/9712eee7ba5be99f3073eed5840271543c6496849b28a03281e85d99aa74a0f7)
-  hinzugefügt. Die ältere Herkunft ist im Repository nicht dokumentiert.
-
-Der Ablauf ist: `config_flow.py` legt einen Konfigurationseintrag an,
-`__init__.py` startet dessen Sitzung, `coordinator.py` sammelt Gerätedaten,
-und `entity.py` lässt die Plattformmodule passende Entitäten hinzufügen.
-
-## Tests
-
-`tests/` enthält automatisierte Tests. `__init__.py` macht den Ordner zu einem
-Python-Paket; `conftest.py` stellt gemeinsame Testobjekte und Fixtures bereit.
+- `brand/icon.png` zeigt einen stilisierten Luftentfeuchter mit Lüftungsschlitzen,
+  Tropfen und Wassertank. Die [SVG-Quelldatei](https://github.com/mcodytime/bosch-dry-hass/blob/main/assets/bosch-dry.svg)
+  wurde für dieses Projekt aus geometrischen Formen erstellt. Sie enthält
+  keine fremden Bilder, Schriften oder Logos. Für SVG und PNG gilt die
+  MIT-Lizenz des Projekts. Das PNG lässt sich im Repository mit librsvg
+  erzeugen (`rsvg-convert assets/bosch-dry.svg -o custom_components/bosch_dry/brand/icon.png`).
 
 - `test_config_flow.py`: Anmeldung und Geräteerkennung.
 - `test_setup.py`: Einrichtung des Eintrags und Auswahl der Bosch-Geräte.

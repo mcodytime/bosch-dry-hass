@@ -13,8 +13,10 @@ https://github.com/serbanb11/homecom_alt
 License: MIT
 
 Modifications and additional functionality target Bosch Dry dehumidifiers.
-The water-drop icon in brand/icon.png first appeared in this project's
-initial integration commit (9712eee). It identifies this community project.
+The dehumidifier icon was drawn directly as SVG for this project without
+third-party images, fonts or logos. The source (assets/bosch-dry.svg in
+the repository) and its PNG export (brand/icon.png in the integration)
+are distributed under the project's MIT license.
 
 Bosch does not sponsor, endorse or support this project. The project is
 independent of Bosch and the upstream maintainers. Product names and
