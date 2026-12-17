@@ -85,6 +85,15 @@ Integration:
   MIT-Lizenz des Projekts. Das PNG lässt sich im Repository mit librsvg
   erzeugen (`rsvg-convert assets/bosch-dry.svg -o custom_components/bosch_dry/brand/icon.png`).
 
+Der Ablauf ist: `config_flow.py` legt einen Konfigurationseintrag an,
+`__init__.py` startet dessen Sitzung, `coordinator.py` sammelt Gerätedaten,
+und `entity.py` lässt die Plattformmodule passende Entitäten hinzufügen.
+
+## Tests
+
+`tests/` enthält automatisierte Tests. `__init__.py` macht den Ordner zu einem
+Python-Paket; `conftest.py` stellt gemeinsame Testobjekte und Fixtures bereit.
+
 - `test_config_flow.py`: Anmeldung und Geräteerkennung.
 - `test_setup.py`: Einrichtung des Eintrags und Auswahl der Bosch-Geräte.
 - `test_session.py`: MQTT-Verbindung, Token-Erneuerung und erneute Anmeldung.
