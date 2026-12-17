@@ -17,6 +17,7 @@ aus `custom_components/<domain>`; hier ist die Domain `bosch_dry`.
 │   ├── __init__.py
 │   ├── bacon.py
 │   ├── binary_sensor.py
+│   ├── bosch-dry-card.js
 │   ├── config_flow.py
 │   ├── const.py
 │   ├── coordinator.py
@@ -59,7 +60,9 @@ Integration:
 - `entity.py` registriert Entitäten erst, wenn ein Coordinator ein unterstütztes
   Modell erkannt hat. Die Prüfung wird von allen Plattformen gemeinsam genutzt.
 - `humidifier.py` stellt Ein/Aus, Ziel-Feuchte und Betriebsmodi bereit.
-- `switch.py` schaltet die Kindersicherung ein und aus.
+- `bosch-dry-card.js` kombiniert die native Luftentfeuchterkarte mit den Schaltern
+  und Sensoren des ausgewählten Geräts.
+- `switch.py` schaltet die Kindersicherung und das Display ein und aus.
 - `sensor.py` stellt Luftfeuchtigkeit und Raumtemperatur bereit.
 - `binary_sensor.py` stellt Statuswerte wie vollen Wasserbehälter und
   Abtauvorgang bereit.

@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.bosch_dry.const import DOMAIN
@@ -148,3 +149,33 @@ async def test_device_info_after_model_discovery(hass: HomeAssistant) -> None:
         assert info.model == model
         assert info.model_id == identifier
         assert info.identifiers == {(DOMAIN, "TEST-DEVICE")}
+
+
+async def test_homecom_device_name(hass: HomeAssistant) -> None:
+    """Follow HomeCom titles without overwriting local name overrides."""
+    coordinator, appliance, _session = make_coordinator(hass)
+    appliance.info = {"appliance": {"type": "dry_8000i_v2"}}
+    coordinator._handle_push({"reported": {"customTitle": "  Keller  "}})
+    info = coordinator.device_info
+    assert info.name == "Keller"
+    assert info.model == "Dry 8000i"
+    registry = dr.async_get(hass)
+    device = registry.async_get_or_create(
+        config_entry_id=coordinator.entry.entry_id,
+        identifiers={(DOMAIN, coordinator.serial)},
+        name=info.name,
+    )
+    registry.async_update_device(device.id, name_by_user="Mein Gerät")
+    coordinator._handle_push({"reported": {"displayEnabled": False}})
+    assert coordinator.device_info.name == "Keller"
+    for title, expected in (
+        ("Waschraum", "Waschraum"),
+        ("  ", "Bosch Dry 8000i"),
+        ("Keller", "Keller"),
+        (None, "Bosch Dry 8000i"),
+    ):
+        coordinator._handle_push({"reported": {"customTitle": title}})
+        current = registry.async_get(device.id)
+        assert current.name == expected
+        assert current.name_by_user == "Mein Gerät"
+        assert coordinator.device_info.name == expected

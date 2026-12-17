@@ -222,6 +222,7 @@ def test_mqtt_client_does_not_retain_raw_account_topics() -> None:
                     "humiditySetpoint": {"min": 40},
                     "opMode": {"enum": ["auto"]},
                     "childLockEnabled": {"ro": True},
+                    "displayEnabled": {"ro": True},
                     "unneeded": {"secret": "discard"},  # pragma: allowlist secret
                 }
             }
@@ -239,6 +240,7 @@ def test_mqtt_client_does_not_retain_raw_account_topics() -> None:
                 "humiditySetpoint": {"min": 40},
                 "opMode": {"enum": ["auto"]},
                 "childLockEnabled": {"ro": True},
+                "displayEnabled": {"ro": True},
             }
         }
     }

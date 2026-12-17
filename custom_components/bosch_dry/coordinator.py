@@ -13,6 +13,7 @@ from aiohttp import ClientError
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
@@ -55,7 +56,7 @@ _CACHED_SENSOR_FIELDS: Final = frozenset(
     }
 )
 _CACHED_METADATA_FIELDS: Final = frozenset(
-    {"humiditySetpoint", "opMode", "childLockEnabled"}
+    {"humiditySetpoint", "opMode", "childLockEnabled", "displayEnabled"}
 )
 
 
@@ -114,6 +115,22 @@ class DryState:
     sensor: dict[str, Any] = field(default_factory=dict)
     metadata: dict[str, Any] = field(default_factory=dict)
     info: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def model_name(self) -> str:
+        """Return the series without the firmware variant."""
+        model_id = device_model(self.info)
+        if model_id and is_dry_model(self.info):
+            return f"Dry {model_id.split('_')[1]}"
+        return "Dry"
+
+    @property
+    def device_name(self) -> str:
+        """Prefer the reported HomeCom name over the series name."""
+        title = self.reported.get("customTitle")
+        if isinstance(title, str) and title.strip():
+            return title.strip()
+        return f"Bosch {self.model_name}"
 
 
 class BaconSession:
@@ -248,18 +265,13 @@ class DryCoordinator(DataUpdateCoordinator[DryState]):
     @property
     def device_info(self) -> DeviceInfo:
         """Resolve the model when entities are added, including after late discovery."""
-        model_id = device_model(self.data.info) if self.data else None
-        model = (
-            f"Dry {model_id.split('_')[1]}"
-            if model_id and is_dry_model(self.data.info)
-            else "Dry"
-        )
+        state = self.data or DryState()
         return DeviceInfo(
             identifiers={(DOMAIN, self.serial)},
             manufacturer="Bosch",
-            name=f"Bosch {model}",
-            model=model,
-            model_id=model_id,
+            name=state.device_name,
+            model=state.model_name,
+            model_id=device_model(state.info),
             serial_number=self.serial,
         )
 
@@ -307,13 +319,26 @@ class DryCoordinator(DataUpdateCoordinator[DryState]):
         previous = self.data or DryState()
         reported = {**previous.reported, **_without_none(payload.get("reported"))}
         desired = {**previous.desired, **_without_none(payload.get("desired"))}
-        return DryState(
+        raw = payload.get("reported")
+        if (
+            isinstance(raw, Mapping)
+            and "customTitle" in raw
+            and raw["customTitle"] is None
+        ):
+            reported.pop("customTitle", None)
+        state = DryState(
             reported=reported,
             desired=desired,
             sensor=getattr(self.appliance, "sensor", None) or previous.sensor,
             metadata=getattr(self.appliance, "metadata", None) or previous.metadata,
             info=getattr(self.appliance, "info", None) or previous.info,
         )
+        if is_dry_model(previous.info) and state.device_name != previous.device_name:
+            registry = dr.async_get(self.hass)
+            device = registry.async_get_device(identifiers={(DOMAIN, self.serial)})
+            if device is not None:
+                registry.async_update_device(device.id, name=state.device_name)
+        return state
 
 
 def _without_none(value: object) -> dict[str, Any]:

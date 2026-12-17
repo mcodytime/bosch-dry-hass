@@ -27,10 +27,22 @@
   "entity": {
     "humidifier": {
       "dehumidifier": {
-        "name": "Luftentfeuchter"
+        "name": "Luftentfeuchter",
+        "state_attributes": {
+          "mode": {
+            "state": {
+              "auto": "Auto",
+              "night": "Nacht",
+              "laundry": "Wäschetrocknung"
+            }
+          }
+        }
       }
     },
     "switch": {
+      "display": {
+        "name": "Display"
+      },
       "child_lock": {
         "name": "Kindersicherung"
       }

@@ -3,18 +3,42 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from pathlib import Path
 
 from aiohttp import ClientError
+from homeassistant.components import frontend
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.typing import ConfigType
+from homeassistant.setup import async_when_setup
 from homecom_alt import ApiError, AuthFailedError, async_get_bacon_devices
 from homecom_alt.const import BACON_DEFAULT_REGION
 
 from .bacon import device_model, is_dry_model
-from .const import CONF_REGION, PLATFORMS
+from .const import CONF_REGION, DOMAIN, PLATFORMS
 from .coordinator import BaconSession, DryCoordinator, DryState
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+CARD_URL = "/bosch_dry/bosch-dry-card.js"
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register the optional dashboard module once for all accounts."""
+    async_when_setup(hass, "frontend", _async_register_card)
+    return True
+
+
+async def _async_register_card(hass: HomeAssistant, component: str) -> None:
+    """Serve only the bundled module, without exposing integration files."""
+    path = Path(__file__).with_name("bosch-dry-card.js")
+    await hass.http.async_register_static_paths(
+        [StaticPathConfig(CARD_URL, str(path), cache_headers=False)]
+    )
+    frontend.add_extra_js_url(hass, CARD_URL)
 
 
 async def async_setup_entry(

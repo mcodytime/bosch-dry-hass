@@ -21,7 +21,7 @@ from .conftest import ConfigEntryStub, CoordinatorStub, dry_info
 PLATFORM_CASES: list[tuple[Callable[..., Awaitable[None]], int, type[Any]]] = [
     (humidifier.async_setup_entry, 1, HumidifierEntity),
     (sensor.async_setup_entry, 2, SensorEntity),
-    (switch.async_setup_entry, 1, SwitchEntity),
+    (switch.async_setup_entry, 2, SwitchEntity),
     (binary_sensor.async_setup_entry, 4, BinarySensorEntity),
 ]
 
@@ -126,31 +126,35 @@ def test_binary_status_entity_reads_boolean_state() -> None:
     assert entity.is_on is True
 
 
+SWITCH_CASES = [("childLockEnabled", "child_lock"), ("displayEnabled", "display")]
+
+
+@pytest.mark.parametrize(("field", "key"), SWITCH_CASES)
 @pytest.mark.parametrize("enabled", [True, False])
-async def test_child_lock_command(enabled: bool) -> None:
+async def test_switch_command(field: str, key: str, enabled: bool) -> None:
     """Only show confirmed changes and send a single boolean field."""
     coordinator = CoordinatorStub("DRY-DEVICE", dry_info("dry_6000i"))
-    entity = switch.BoschDryChildLock(coordinator)
+    entity = switch.BoschDrySwitch(coordinator, field, key)
+    assert entity.unique_id == f"DRY-DEVICE-{key}"
     assert entity.is_on is None
-    coordinator.data.reported["childLockEnabled"] = not enabled
+    coordinator.data.reported[field] = not enabled
     command = entity.async_turn_on if enabled else entity.async_turn_off
     await command()
     coordinator.session.client.async_set_desired.assert_awaited_once_with(
-        "DRY-DEVICE", {"childLockEnabled": enabled}
+        "DRY-DEVICE", {field: enabled}
     )
     coordinator.async_request_refresh.assert_awaited_once()
-    assert entity.is_on is not enabled
-    coordinator.data.reported["childLockEnabled"] = enabled
+    assert entity.is_on is (not enabled)
+    coordinator.data.reported[field] = enabled
     assert entity.is_on is enabled
 
 
-async def test_child_lock_read_only() -> None:
-    """Honor device restrictions on the child lock."""
+@pytest.mark.parametrize(("field", "key"), SWITCH_CASES)
+async def test_switch_read_only(field: str, key: str) -> None:
+    """Honor device restrictions on each switch."""
     coordinator = CoordinatorStub("DRY-DEVICE", dry_info("dry_8000i"))
-    coordinator.data.metadata = {
-        "shadows": {"state": {"childLockEnabled": {"ro": True}}}
-    }
-    entity = switch.BoschDryChildLock(coordinator)
+    coordinator.data.metadata = {"shadows": {"state": {field: {"ro": True}}}}
+    entity = switch.BoschDrySwitch(coordinator, field, key)
     with pytest.raises(ServiceValidationError):
         await entity.async_turn_on()
     coordinator.session.client.async_set_desired.assert_not_awaited()

@@ -1,6 +1,7 @@
 {
   "domain": "bosch_dry",
   "name": "Bosch Dry",
+  "after_dependencies": ["frontend", "http"],
   "categories": ["climate"],
   "codeowners": ["@ggritzan"],
   "config_flow": true,

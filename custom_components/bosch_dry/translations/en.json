@@ -27,10 +27,22 @@
   "entity": {
     "humidifier": {
       "dehumidifier": {
-        "name": "Dehumidifier"
+        "name": "Dehumidifier",
+        "state_attributes": {
+          "mode": {
+            "state": {
+              "auto": "Auto",
+              "night": "Night",
+              "laundry": "Laundry"
+            }
+          }
+        }
       }
     },
     "switch": {
+      "display": {
+        "name": "Display"
+      },
       "child_lock": {
         "name": "Child lock"
       }

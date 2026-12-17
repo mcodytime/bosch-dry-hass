@@ -114,3 +114,25 @@ async def test_setup_stops_session_when_no_bacon_devices_remain(
 
     session.async_start.assert_awaited_once()
     session.async_stop.assert_awaited_once()
+
+
+async def test_frontend_card(hass: HomeAssistant) -> None:
+    """Register one JavaScript module at integration setup, not per device."""
+    from pathlib import Path
+
+    from custom_components.bosch_dry import CARD_URL, async_setup
+
+    with (
+        patch("custom_components.bosch_dry.async_when_setup") as register,
+        patch("custom_components.bosch_dry.frontend.add_extra_js_url") as add_module,
+        patch.object(hass, "http", create=True) as http,
+    ):
+        http.async_register_static_paths = AsyncMock()
+        assert await async_setup(hass, {})
+        assert register.call_args.args[:2] == (hass, "frontend")
+        await register.call_args.args[2](hass, "frontend")
+        (path,) = http.async_register_static_paths.await_args.args[0]
+        assert path.url_path == CARD_URL
+        assert Path(path.path).is_file()
+        assert Path(path.path).name == "bosch-dry-card.js"
+        add_module.assert_called_once_with(hass, CARD_URL)
