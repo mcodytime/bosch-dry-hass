@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+from functools import partial
 from pathlib import Path
 
 from aiohttp import ClientError
 from homeassistant.components import frontend
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.const import Platform
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.service import async_register_platform_entity_service
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.setup import async_when_setup
 from homecom_alt import (
@@ -20,6 +23,7 @@ from homecom_alt import (
     InvalidSensorDataError,
     async_get_bacon_devices,
 )
+import voluptuous as vol
 
 from .bacon import device_serials
 from .const import DOMAIN, PLATFORMS
@@ -31,7 +35,15 @@ CARD_URL = "/bosch_dry/bosch-dry-card.js"
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Register the optional dashboard module once for all accounts."""
+    """Register the timer action and dashboard cards once for all accounts."""
+    async_register_platform_entity_service(
+        hass,
+        DOMAIN,
+        "set_laundry_timer",
+        entity_domain=Platform.HUMIDIFIER,
+        schema={vol.Required("hours"): vol.All(vol.Any(int, float), vol.Range(min=0))},
+        func="async_set_laundry_timer",
+    )
     async_when_setup(hass, "frontend", _async_register_card)
     return True
 
@@ -76,6 +88,22 @@ async def async_setup_entry(
         coordinators = [
             DryCoordinator(hass, entry, session, serial) for serial in sorted(serials)
         ]
+        by_serial = {coordinator.serial: coordinator for coordinator in coordinators}
+
+        @callback
+        def check_identity(serial: str | None, channel: str, _payload: object) -> None:
+            """Read only filtered metadata when a push-only topic arrives."""
+            if (
+                serial is not None
+                and serial in by_serial
+                and channel in ("topics/info", "topics/sensor")
+            ):
+                by_serial[serial].async_check_model()
+
+        session.client.register_raw_listener(check_identity)
+        entry.async_on_unload(
+            partial(session.client.remove_raw_listener, check_identity)
+        )
         for coordinator in coordinators:
             await coordinator.async_config_entry_first_refresh()
 

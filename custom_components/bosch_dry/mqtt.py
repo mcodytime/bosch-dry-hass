@@ -8,8 +8,8 @@ from typing import Any, Final, override
 from homecom_alt import BaconMqttClient, ParsedTopic
 from homecom_alt.const import BACON_DEFAULT_REGION
 
-from .bacon import state_block, valid_percentage
-from .const import DRY_MODES
+from .bacon import device_model, is_dry_model, state_block, valid_percentage
+from .const import DRY_MODES, LAUNDRY_TIMER, MAX_TIMESTAMP
 
 _CACHED_SENSOR_FIELDS: Final = frozenset(
     {
@@ -22,7 +22,14 @@ _CACHED_SENSOR_FIELDS: Final = frozenset(
     }
 )
 _CACHED_METADATA_FIELDS: Final = frozenset(
-    {"powerEnabled", "humiditySetpoint", "opMode", "childLockEnabled", "displayEnabled"}
+    {
+        LAUNDRY_TIMER,
+        "powerEnabled",
+        "humiditySetpoint",
+        "opMode",
+        "childLockEnabled",
+        "displayEnabled",
+    }
 )
 
 
@@ -75,11 +82,31 @@ class BoschDryMqttClient(BaconMqttClient):
         else:
             return
 
-        if safe_payload is None:
-            return
         with self._filter_lock:
-            if parsed.serial in self._allowed_serials:
+            if parsed.serial not in self._allowed_serials:
+                return
+            if parsed.channel_path == "topics/info":
+                safe_payload = {
+                    **(self.get_info(parsed.serial) or {}),
+                    **(safe_payload or {}),
+                }
+            elif parsed.channel_path == "topics/sensor" and isinstance(
+                payload, Mapping
+            ):
+                self._cache_sensor_model(parsed.serial, payload.get("deviceType"))
+            if safe_payload is not None:
                 super()._cache_raw(parsed, safe_payload)
+
+    def _cache_sensor_model(self, serial: str, model: object) -> None:
+        """Fill missing identity from a supported sensor type, never override info."""
+        candidate = {"appliance": {"type": model}}
+        if not is_dry_model(candidate):
+            return
+        info = self.get_info(serial) or {}
+        if device_model(info) is None:
+            super()._cache_raw(
+                ParsedTopic(serial, "topics", "info"), {**info, **candidate}
+            )
 
 
 def _safe_info(payload: object) -> dict[str, Any]:
@@ -90,7 +117,7 @@ def _safe_info(payload: object) -> dict[str, Any]:
     appliance = payload.get("appliance")
     if isinstance(appliance, Mapping):
         model = appliance.get("type")
-        if isinstance(model, str):
+        if isinstance(model, str) and model.strip():
             safe["appliance"] = {"type": model}
     online = payload.get("online")
     if isinstance(online, bool):
@@ -145,6 +172,11 @@ def _safe_metadata(payload: object) -> dict[str, Any] | None:
             for name in ("min", "max", "step"):
                 value = capability.get(name)
                 if valid_percentage(value):
+                    safe[name] = value
+        if key == LAUNDRY_TIMER:
+            for name in ("min", "max", "step"):
+                value = capability.get(name)
+                if type(value) is int and 0 <= value <= MAX_TIMESTAMP:
                     safe[name] = value
         if key == "opMode" and isinstance(capability.get("enum"), list):
             safe["enum"] = [mode for mode in DRY_MODES if mode in capability["enum"]]

@@ -5,6 +5,7 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
 from pytest_homeassistant.common import MockConfigEntry
@@ -124,6 +125,7 @@ async def test_frontend_card(hass: HomeAssistant) -> None:
     ):
         http.async_register_static_paths = AsyncMock()
         assert await async_setup(hass, {})
+        assert hass.services.has_service(DOMAIN, "set_laundry_timer")
         assert register.call_args.args[:2] == (hass, "frontend")
         await register.call_args.args[2](hass, "frontend")
         (path,) = http.async_register_static_paths.await_args.args[0]
@@ -131,3 +133,81 @@ async def test_frontend_card(hass: HomeAssistant) -> None:
         assert Path(path.path).is_file()
         assert Path(path.path).name == "bosch-dry-card.js"
         add_module.assert_called_once_with(hass, CARD_URL)
+
+
+@pytest.mark.parametrize(
+    "topic,identity",
+    [
+        ("sensor", {"deviceType": "dry_6000i_v2", "items": []}),
+        ("info", {"appliance": {"type": "Dry 6000i"}}),
+    ],
+)
+async def test_mixed_account_late_model(
+    hass: HomeAssistant, topic: str, identity: dict
+) -> None:
+    """Discover the second series once even after a failed first shadow read."""
+    import json
+    from types import SimpleNamespace
+    from homecom_alt import ParsedTopic
+    from custom_components.bosch_dry import humidifier
+    from custom_components.bosch_dry.mqtt import BoschDryMqttClient
+
+    entry = MockConfigEntry(domain=DOMAIN, data={})
+    entry.add_to_hass(hass)
+    entry.mock_state(hass, ConfigEntryState.SETUP_IN_PROGRESS)
+    client = BoschDryMqttClient("test")
+    client._loop = hass.loop
+    client.restrict_to_serials({"A", "B"})
+    client._cache_raw(ParsedTopic("A", "topics", "info"), dry_info("dry_8000i"))
+    client._cache_raw(ParsedTopic("A", "topics", "info"), {"online": True})
+    session = Mock(
+        client=client,
+        async_authenticate=AsyncMock(),
+        async_start=AsyncMock(),
+        async_ensure_connected=AsyncMock(),
+        async_stop=AsyncMock(),
+    )
+    devices = [{"deviceId": s, "deviceType": "bacon_rac"} for s in ("A", "B")]
+    with (
+        patch("custom_components.bosch_dry.BaconSession", return_value=session),
+        patch(
+            "custom_components.bosch_dry.async_get_bacon_devices", return_value=devices
+        ),
+        patch.object(hass.config_entries, "async_forward_entry_setups"),
+        patch.object(client, "async_get_state", side_effect=[{}, TimeoutError()]),
+    ):
+        assert await async_setup_entry(hass, entry)
+    entities = []
+    await humidifier.async_setup_entry(hass, entry, entities.extend)
+    assert [e.device_info.model for e in entities] == ["Dry 8000i"]
+    msg = SimpleNamespace(
+        topic=f"users/test/devices/B/topics/{topic}",
+        payload=json.dumps(identity).encode(),
+    )
+    for _ in range(2):
+        client._on_message(None, None, msg)
+        await hass.async_block_till_done()
+    assert [e.device_info.model for e in entities] == ["Dry 8000i", "Dry 6000i"]
+    assert not entities[1].available
+    entry.runtime_data[1]._handle_push({"reported": {"powerEnabled": True}})
+    assert entities[1].available
+
+
+async def test_discovery_diagnostics_only_expose_counts(hass: HomeAssistant) -> None:
+    """Keep unknown model strings, account data and identifiers out of diagnostics."""
+    from custom_components.bosch_dry.diagnostics import (
+        async_get_config_entry_diagnostics,
+    )
+
+    entry = MockConfigEntry(domain=DOMAIN, data={"token": "private"})
+    entry.runtime_data = [
+        Mock(data=DryState(info=dry_info(model) if model else {}))
+        for model in ("dry_6000i", "dry_6000i_v2", "dry_8000i", "private", None)
+    ]
+    assert await async_get_config_entry_diagnostics(hass, entry) == {
+        "account_devices": 5,
+        "Dry 6000i": 2,
+        "Dry 8000i": 1,
+        "pending_model": 1,
+        "unsupported_model": 1,
+    }

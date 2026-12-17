@@ -96,3 +96,14 @@ def test_shadow_discards_unrelated_fields_and_invalid_values() -> None:
         "customTitle": "Keller",
         "displayEnabled": True,
     }
+
+
+def test_timer_accepts_zero_and_preserves_partial_updates() -> None:
+    """Handle confirmed timer values without treating zero as missing."""
+    key = "laundryModeTimestamp"
+    assert reported_fields({}, {key: 0}) == {key: 0}
+    assert (
+        reported_fields({key: 1800000000}, {"displayEnabled": False})[key] == 1800000000
+    )
+    for invalid in [True, -1, 2**32, None, "1800000000"]:
+        assert key not in reported_fields({key: 0}, {key: invalid})

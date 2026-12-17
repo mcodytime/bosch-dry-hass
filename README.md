@@ -46,9 +46,10 @@ Home Assistant.
 Then add **Bosch Dry** from **Settings → Devices & Services → Add Integration**.
 Enter the SingleKey ID account name, then open the authorization URL shown by
 the form in a private window on a desktop browser. Before signing in, open the
-browser's Developer Tools (`F12`) and select **Network**. After you sign in,
-find the redirect request containing `code=` and copy its `code` and `state`
-values into Home Assistant. The browser may fail to open the HomeCom app after
+browser's Developer Tools (`F12`) and enable **Network → Preserve log**.
+After signing in, check the last SingleKey redirects under **Headers → Response
+Headers → Location** for the app callback containing `code=` and `state=`.
+Copy the two values into Home Assistant. The browser may fail to open the HomeCom app after
 sign-in; this is expected. The code is single-use and expires quickly, so enter
 both values promptly. See [detailed authorization steps](docs/getting-started.md#find-the-authorization-code-and-state)
 for more help. The account must have the dry device commissioned in HomeCom
@@ -58,11 +59,14 @@ SingleKey ID may allow only one active HomeCom session per account. If Bosch
 HomeCom or another integration is already using that account, use a dedicated
 Bosch account shared with the dehumidifier.
 
-## Dashboard card
+## Dashboard cards
 
-After restarting Home Assistant, reload the dashboard, choose **Edit → Add card
-→ Bosch Dry**, and select your dehumidifier. The bundled card combines the
-native humidity dial with Bosch switches, room temperature, and device status.
+After restarting Home Assistant, reload the dashboard and choose **Edit → Add
+card**. Add **Bosch Dry – Controls** and **Bosch Dry – Status** independently.
+The original combined card still works on existing dashboards.
+
+Select **Laundry** on the controls card to set the duration in whole hours on
+supported devices. Choose **Continuous** to clear the deadline.
 See the [card setup guide](docs/getting-started.md#bosch-dry-dashboard-card).
 
 ## Known limitations

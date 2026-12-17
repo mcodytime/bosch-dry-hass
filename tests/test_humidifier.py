@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+from unittest.mock import patch
+
 import pytest
 from homeassistant.components.humidifier import HumidifierAction, HumidifierDeviceClass
+from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
+from custom_components.bosch_dry import async_setup
 from custom_components.bosch_dry.const import DRY_MODES
 from custom_components.bosch_dry.coordinator import DryState
 from custom_components.bosch_dry.humidifier import BoschDryHumidifier
@@ -210,4 +214,86 @@ def test_malformed_limits_do_not_break_dial(coordinator: CoordinatorStub) -> Non
         40,
         70,
         5,
+    )
+
+
+@pytest.mark.parametrize(
+    ("hours", "deadline"), [(3, 1800010800), (3.0, 1800010800), (0, 0)]
+)
+async def test_set_laundry_timer(
+    coordinator: CoordinatorStub,
+    monkeypatch: pytest.MonkeyPatch,
+    hours: int,
+    deadline: int,
+) -> None:
+    """Publish a device deadline in seconds, with zero meaning continuous."""
+    monkeypatch.setattr(
+        "custom_components.bosch_dry.humidifier.time", lambda: 1800000000.1
+    )
+    coordinator.data.reported.update(opMode="laundry", laundryModeTimestamp=0)
+    coordinator.data.metadata["shadows"]["state"]["laundryModeTimestamp"] = {
+        "min": 0,
+        "max": 4294967295,
+        "step": 3600,
+        "ro": False,
+    }
+    entity = BoschDryHumidifier(coordinator)
+    await entity.async_set_laundry_timer(hours)
+    coordinator.session.client.async_set_desired.assert_awaited_once_with(
+        coordinator.serial, {"laundryModeTimestamp": deadline}
+    )
+    coordinator.async_request_refresh.assert_awaited_once()
+    assert entity.extra_state_attributes["laundry_timer_end"] == 0
+    coordinator.data.reported["laundryModeTimestamp"] = deadline
+    assert entity.extra_state_attributes["laundry_timer_end"] == deadline
+
+
+@pytest.mark.parametrize("hours", [-1, 0.5, True, 2**32])
+async def test_invalid_timer_hours(coordinator: CoordinatorStub, hours: int) -> None:
+    """Never truncate invalid input or overflow the unsigned timestamp."""
+    coordinator.data.reported.update(opMode="laundry", laundryModeTimestamp=0)
+    with pytest.raises(ServiceValidationError):
+        await BoschDryHumidifier(coordinator).async_set_laundry_timer(hours)
+    coordinator.session.client.async_set_desired.assert_not_awaited()
+
+
+async def test_timer_requires_supported_writable_laundry_mode(
+    coordinator: CoordinatorStub,
+) -> None:
+    """Do not implicitly start a program or write locked fields."""
+    entity = BoschDryHumidifier(coordinator)
+    assert entity.extra_state_attributes == {}
+    with pytest.raises(ServiceValidationError):
+        await entity.async_set_laundry_timer(2)
+    coordinator.data.reported["opMode"] = "laundry"
+    with pytest.raises(ServiceValidationError):
+        await entity.async_set_laundry_timer(2)
+    coordinator.data.metadata["shadows"]["state"]["laundryModeTimestamp"] = {"ro": True}
+    assert entity.extra_state_attributes["laundry_timer_writable"] is False
+    with pytest.raises(ServiceValidationError):
+        await entity.async_set_laundry_timer(2)
+    coordinator.session.client.async_set_desired.assert_not_awaited()
+
+
+async def test_laundry_timer_service_dispatch(
+    hass: HomeAssistant, coordinator: CoordinatorStub
+) -> None:
+    """Call the actual HA action and verify the target and outgoing payload."""
+    entity = BoschDryHumidifier(coordinator)
+    entity.hass = hass
+    entity.entity_id = "humidifier.test_dry"
+    coordinator.data.reported.update(opMode="laundry", laundryModeTimestamp=1800000000)
+    with patch(
+        "homeassistant.helpers.service._get_platform_entities",
+        return_value={entity.entity_id: entity},
+    ):
+        await async_setup(hass, {})
+        await hass.services.async_call(
+            "bosch_dry",
+            "set_laundry_timer",
+            {"hours": 0.0, "entity_id": entity.entity_id},
+            blocking=True,
+        )
+    coordinator.session.client.async_set_desired.assert_awaited_once_with(
+        coordinator.serial, {"laundryModeTimestamp": 0}
     )

@@ -338,3 +338,37 @@ async def test_invalid_region_rejected_before_connection(
     entry = MockConfigEntry(domain=DOMAIN, data={CONF_REGION: region})
     with pytest.raises(ConfigEntryError):
         BaconSession(hass, entry)
+
+
+def test_timer_metadata_survives_cache_filter() -> None:
+    """Retain second-based constraints, including the full unsigned timestamp."""
+    client = BoschDryMqttClient("test")
+    client.restrict_to_serials({"DRY-1"})
+    limits = {"min": 0, "max": 4294967295, "step": 3600, "ro": False}
+    client._cache_raw(
+        ParsedTopic("DRY-1", "topics", "meta"),
+        {
+            "shadows": {
+                "state": {"laundryModeTimestamp": {**limits, "private": "discard"}}
+            }
+        },
+    )
+    assert client.get_metadata("DRY-1") == {
+        "shadows": {"state": {"laundryModeTimestamp": limits}}
+    }
+
+
+def test_sensor_identity_respects_device_filter_and_explicit_model() -> None:
+    """Never infer identity for an excluded serial or overwrite a known model."""
+    client = BoschDryMqttClient("test")
+    client.restrict_to_serials({"A"})
+    info = ParsedTopic("A", "topics", "info")
+    sensor = ParsedTopic("A", "topics", "sensor")
+    client._cache_raw(sensor, {"deviceType": "dry_6000ix"})
+    assert client.get_info("A") is None
+    client._cache_raw(info, {"appliance": {"type": "climate_6000i"}})
+    client._cache_raw(sensor, {"deviceType": "dry_6000i"})
+    assert client.get_info("A") == {"appliance": {"type": "climate_6000i"}}
+    client.exclude_serial("A")
+    client._cache_raw(sensor, {"deviceType": "dry_6000i"})
+    assert not client.raw_snapshot()

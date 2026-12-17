@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from time import time
 from typing import Any
 
 from homeassistant.components.humidifier import (
@@ -16,7 +17,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .bacon import valid_percentage
-from .const import DRY_MODES
+from .const import DRY_MODES, LAUNDRY_TIMER, MAX_TIMESTAMP
 from .coordinator import DryCoordinator
 from .entity import DryControl, add_dry_model_entities
 
@@ -125,6 +126,41 @@ class BoschDryHumidifier(DryControl, HumidifierEntity):
         ):
             return HumidifierAction.IDLE
         return HumidifierAction.DRYING if sensor.get("idleState") is False else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Expose the confirmed device deadline, never a locally assumed timer."""
+        if "laundry" not in self.available_modes:
+            return {}
+        capability = self._metadata.get(LAUNDRY_TIMER)
+        if not isinstance(capability, dict) and LAUNDRY_TIMER not in self._reported:
+            return {}
+        return {
+            "laundry_timer_end": self._reported.get(LAUNDRY_TIMER),
+            "laundry_timer_writable": not (
+                isinstance(capability, dict) and capability.get("ro") is True
+            ),
+        }
+
+    async def async_set_laundry_timer(self, hours: int | float) -> None:
+        """Write an epoch deadline in seconds or zero for continuous drying."""
+        if isinstance(hours, float) and hours.is_integer():
+            hours = int(hours)
+        if type(hours) is not int or hours < 0:
+            raise ServiceValidationError("Use a non-negative whole number of hours")
+        if self.mode != "laundry":
+            raise ServiceValidationError("Select laundry mode before setting the timer")
+        if not self.extra_state_attributes.get("laundry_timer_writable"):
+            raise ServiceValidationError("Laundry timer is unavailable or read-only")
+        capability = self._metadata.get(LAUNDRY_TIMER, {})
+        seconds = hours * 3600
+        end = int(time()) + seconds if hours else 0
+        step = capability.get("step") or 1
+        if seconds % step or not capability.get("min", 0) <= end <= capability.get(
+            "max", MAX_TIMESTAMP
+        ):
+            raise ServiceValidationError("Duration is outside the device timer range")
+        await self._async_set({LAUNDRY_TIMER: end})
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn the dehumidifier on."""

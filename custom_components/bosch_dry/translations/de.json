@@ -7,7 +7,7 @@
       },
       "authorize": {
         "title": "Bosch Dry autorisieren",
-        "description": "Öffne {login_url} in einem privaten Browserfenster auf einem Desktop. Öffne vor der Anmeldung die Entwicklertools (F12) und wähle Netzwerk. Suche nach der Anmeldung die Weiterleitungsadresse mit code= und kopiere die Werte code und state hierher. Dass der Browser die HomeCom-App anschließend nicht öffnen kann, ist erwartungsgemäß. Der Code kann nur einmal verwendet werden und läuft schnell ab.",
+        "description": "Öffne {login_url} in einem privaten Browserfenster am Computer. Aktiviere vor der Anmeldung unter F12 → Netzwerk die Option „Protokoll beibehalten“. Zeigt die Konsole nur com.bosch.tt.dashtt.pointt: an, filtere in Chrome oder Edge nach has-response-header:location. Prüfe bei den letzten SingleKey-Weiterleitungen unter „Header“ die Antwortzeile „Location“. Trage die Werte code und state aus derselben App-Weiterleitung hier ein. Der Code ist nur einmal und kurz gültig.",
         "data": {
           "code": "Einmaliger Autorisierungscode",
           "state": "State-Wert"
@@ -70,6 +70,18 @@
       },
       "idle": {
         "name": "Leerlauf"
+      }
+    }
+  },
+  "services": {
+    "set_laundry_timer": {
+      "name": "Laufzeit im Wäschemodus einstellen",
+      "description": "Stellt die Laufzeit ab jetzt ein. Wähle vorher den Wäschemodus.",
+      "fields": {
+        "hours": {
+          "name": "Stunden",
+          "description": "Ganze Stunden oder 0 für Dauerbetrieb."
+        }
       }
     }
   }

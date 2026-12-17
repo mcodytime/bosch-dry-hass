@@ -26,6 +26,7 @@ aus `custom_components/<domain>`; hier ist die Domain `bosch_dry`.
 │   ├── manifest.json
 │   ├── mqtt.py
 │   ├── sensor.py
+│   ├── services.yaml
 │   ├── session.py
 │   └── switch.py
 ├── docs/repository-structure.md
@@ -63,8 +64,9 @@ Integration:
 - `entity.py` registriert Entitäten erst, wenn ein Coordinator ein unterstütztes
   Modell erkannt hat. Die Prüfung wird von allen Plattformen gemeinsam genutzt.
 - `humidifier.py` stellt Ein/Aus, Ziel-Feuchte und Betriebsmodi bereit.
-- `bosch-dry-card.js` kombiniert die native Luftentfeuchterkarte mit den Schaltern
-  und Sensoren des ausgewählten Geräts.
+- `bosch-dry-card.js` stellt die Steuerung und die Statusanzeige als zwei
+  Karten bereit. Die kombinierte Karte bleibt für bestehende Dashboards erhalten.
+- `services.yaml` beschreibt die Aktion für die Laufzeit im Wäschemodus.
 - `switch.py` schaltet die Kindersicherung und das Display ein und aus.
 - `sensor.py` stellt Luftfeuchtigkeit und Raumtemperatur bereit.
 - `binary_sensor.py` stellt Statuswerte wie vollen Wasserbehälter und

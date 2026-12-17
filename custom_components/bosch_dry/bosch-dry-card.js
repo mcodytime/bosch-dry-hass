@@ -14,6 +14,7 @@ function iconElement(name) {
 }
 
 const rows = [
+  ["sensor:humidity", "Humidity", "Luftfeuchtigkeit", "mdi:water-percent"],
   ["sensor:room_temperature", "Room temperature", "Raumtemperatur", "mdi:thermometer"],
   ["binary_sensor:water_tank_full", "Water tank full", "Wassertank voll", "mdi:water-alert"],
   ["binary_sensor:defrosting", "Defrosting", "Abtauen", "mdi:snowflake-melt"],
@@ -24,12 +25,21 @@ const rows = [
 const german = (hass) => hass.language?.startsWith("de");
 const deviceName = (device) => device?.name_by_user || device?.name || "Bosch Dry";
 
-function devices(hass) {
-  return Object.values(hass.entities || {}).filter((entry) =>
-    entry.platform === "bosch_dry" && entry.device_id &&
-    entry.entity_id.startsWith("humidifier.") && entry.translation_key === "dehumidifier" &&
-    hass.states[entry.entity_id]
-  );
+function fieldKey(entry) {
+  return entry.entity_id.split(".")[0] + ":" + entry.translation_key;
+}
+
+function devices(hass, view) {
+  const found = new Map();
+  for (const entry of Object.values(hass.entities || {})) {
+    if (entry.platform !== "bosch_dry" || !entry.device_id || !hass.states[entry.entity_id]) continue;
+    const key = fieldKey(entry);
+    const matches = view === "status"
+      ? rows.some(([field]) => key === field)
+      : key === "humidifier:dehumidifier";
+    if (matches && !found.has(entry.device_id)) found.set(entry.device_id, entry);
+  }
+  return [...found.values()];
 }
 
 function deviceEntries(hass, deviceId) {
@@ -39,12 +49,23 @@ function deviceEntries(hass, deviceId) {
   );
 }
 
-function cardConfig(hass, deviceId, entries) {
+function cardConfig(hass, deviceId, entries, view) {
   const fields = new Map();
-  for (const { entity_id, translation_key } of entries) {
-    if (!hass.states[entity_id]) continue;
-    const domain = entity_id.split(".")[0];
-    fields.set(domain + ":" + translation_key, entity_id);
+  for (const entry of entries) {
+    if (hass.states[entry.entity_id]) fields.set(fieldKey(entry), entry.entity_id);
+  }
+  const entities = rows.filter(([key]) =>
+    fields.has(key) && (view === "status" || key !== "sensor:humidity")
+  ).map(([key, en, de, icon]) =>
+    ({ entity: fields.get(key), name: german(hass) ? de : en, icon })
+  );
+  const status = entities.length
+    ? { type: "entities", show_header_toggle: false, state_color: true, entities }
+    : null;
+  if (view === "status") {
+    if (!status) return null;
+    status.title = deviceName(hass.devices?.[deviceId]);
+    return { status };
   }
   const main = fields.get("humidifier:dehumidifier");
   if (!main) return null;
@@ -58,13 +79,7 @@ function cardConfig(hass, deviceId, entries) {
     [fields.get("switch:child_lock"), german(hass) ? "Kindersicherung" : "Child lock", "mdi:human-child"],
     [fields.get("switch:display"), "Display", "mdi:monitor"],
   ].filter(([entity]) => entity);
-  const entities = rows.filter(([key]) => fields.has(key)).map(([key, en, de, icon]) =>
-    ({ entity: fields.get(key), name: german(hass) ? de : en, icon })
-  );
-  const status = entities.length
-    ? { type: "entities", show_header_toggle: false, state_color: true, entities }
-    : null;
-  return { dial, controls, status };
+  return { dial, controls, status: view === "combined" ? status : null };
 }
 
 const styles = `
@@ -99,6 +114,14 @@ const styles = `
   button[aria-pressed=true] {
     background: var(--primary-color); color: var(--text-primary-color);
   }
+  .timer { margin: 0 14px; }
+  .timer small { display: block; margin-top: 6px; color: var(--secondary-text-color); }
+  .timer-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .timer-actions button { padding: 0 10px; flex: 1 1 auto; }
+  .timer-actions input {
+    width: 5em; border: 1px solid var(--divider-color); border-radius: 10px;
+    color: inherit; background: transparent; padding: 0 8px; font: inherit;
+  }
   .modes { margin: 8px 14px 14px; }
   .choices { display: flex; gap: 6px; margin-top: 6px; }
   .choices button {
@@ -110,18 +133,23 @@ const styles = `
   [role=alert]:not(:empty) { padding: 8px 14px; color: var(--error-color); }
 `;
 
+// Keep the original combined card for dashboards saved before the split.
 class BoschDryCard extends HTMLElement {
+  static view = "combined";
+
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
   }
 
   static getConfigElement() {
-    return document.createElement(tag + "-editor");
+    const editor = document.createElement(tag + "-editor");
+    editor.view = this.view;
+    return editor;
   }
 
   static getStubConfig(hass) {
-    return { device_id: devices(hass)[0]?.device_id || "" };
+    return { device_id: devices(hass, this.view)[0]?.device_id || "" };
   }
 
   setConfig(config) {
@@ -144,7 +172,8 @@ class BoschDryCard extends HTMLElement {
   }
 
   getCardSize() {
-    return 9 + (this._statusRows ?? 5);
+    if (this.constructor.view === "status") return 1 + (this._statusRows ?? 5);
+    return 9 + (this._timer && !this._timer.group.hidden ? 2 : 0) + (this._statusRows ?? 0);
   }
 
   _update() {
@@ -166,23 +195,29 @@ class BoschDryCard extends HTMLElement {
       this._presence = presence;
       this._device = hass.devices?.[id];
       this._language = hass.language;
-      this._mount(cardConfig(hass, id, this._entries));
+      this._mount(cardConfig(hass, id, this._entries, this.constructor.view));
     }
+    if (this._status) this._status.hass = hass;
     if (!this._card) return;
     this._card.hass = hass;
-    if (this._status) this._status.hass = hass;
     this._syncModes(this._modes);
+    this._syncTimer(this._timer);
     for (const control of this._controls) this._syncControl(control);
   }
 
   _mount(config) {
+    this._card = this._modes = this._timer = null;
+    this._controls = [];
+    this._statusRows = config?.status?.entities.length ?? 0;
+    this._status = config?.status ? this._helpers.createCardElement(config.status) : null;
     if (!config) {
-      this._card = this._status = this._modes = null;
-      this._controls = [];
-      this._statusRows = 0;
       this.shadowRoot.textContent = german(this._hass)
         ? "Kein Luftentfeuchter verfügbar. Bitte ein Bosch Dry Gerät auswählen."
         : "No dehumidifier available. Select a Bosch Dry device.";
+      return;
+    }
+    if (!config.dial) {
+      this.shadowRoot.replaceChildren(this._status);
       return;
     }
     const style = document.createElement("style");
@@ -194,6 +229,7 @@ class BoschDryCard extends HTMLElement {
     this._error = document.createElement("div");
     this._error.setAttribute("role", "alert");
     this._modes = this._createModes(panel, config.dial.entity);
+    this._timer = this._createTimer(panel, config.dial.entity);
     const controls = document.createElement("div");
     controls.className = "controls";
     panel.append(controls);
@@ -202,11 +238,89 @@ class BoschDryCard extends HTMLElement {
     );
     panel.append(this._error);
     this.shadowRoot.replaceChildren(style, panel);
-    this._statusRows = config.status?.entities.length ?? 0;
-    this._status = config.status ? this._helpers.createCardElement(config.status) : null;
     if (this._status) {
       this._status.className = "status";
       this.shadowRoot.append(this._status);
+    }
+  }
+
+  _createTimer(panel, entity) {
+    const de = german(this._hass);
+    const group = document.createElement("div");
+    group.className = "timer";
+    group.hidden = true;
+    const label = document.createElement("label");
+    label.htmlFor = "laundry-hours";
+    label.textContent = de ? "Laufzeit in Stunden" : "Duration in hours";
+    const actions = document.createElement("div");
+    actions.className = "timer-actions";
+    const input = document.createElement("input");
+    input.id = label.htmlFor;
+    input.type = "number";
+    input.min = input.step = "1";
+    input.placeholder = "3";
+    input.value = "";
+    const apply = document.createElement("button");
+    const continuous = document.createElement("button");
+    apply.type = continuous.type = "button";
+    apply.textContent = de ? "Übernehmen" : "Apply";
+    continuous.textContent = de ? "Dauerbetrieb" : "Continuous";
+    const summary = document.createElement("small");
+    summary.setAttribute("aria-live", "polite");
+    const timer = { entity, group, input, apply, continuous, summary, pending: false };
+    apply.onclick = () => {
+      if (!apply.disabled && Number(input.value) > 0) return this._setTimer(timer, Number(input.value));
+    };
+    continuous.onclick = () => this._setTimer(timer, 0);
+    input.oninput = () => this._syncTimer(timer);
+    actions.append(input, apply, continuous);
+    group.append(label, actions, summary);
+    panel.append(group);
+    return timer;
+  }
+
+  _syncTimer(timer) {
+    const state = this._hass.states[timer.entity];
+    const attrs = state?.attributes;
+    timer.group.hidden = attrs?.mode !== "laundry" || attrs.laundry_timer_writable === undefined;
+    if (timer.group.hidden) return;
+    const de = german(this._hass);
+    const disabled = timer.pending || !attrs.laundry_timer_writable ||
+      !["on", "off"].includes(state.state);
+    timer.input.disabled = timer.continuous.disabled = disabled;
+    const hours = Number(timer.input.value);
+    timer.apply.disabled = disabled || !Number.isSafeInteger(hours) || hours < 1;
+    const end = attrs.laundry_timer_end;
+    let summary = de ? "Endzeit unbekannt" : "End time unknown";
+    if (end === 0) summary = de ? "Dauerbetrieb" : "Continuous";
+    else if (Number.isInteger(end) && end > 0) {
+      const date = new Date(end * 1000);
+      summary = (de ? "Ende: " : "Ends: ") + date.toLocaleString(this._hass.language, {
+        dateStyle: "short", timeStyle: "short", timeZone: this._hass.config?.time_zone,
+      });
+    }
+    if (!attrs.laundry_timer_writable) summary += de ? " · Schreibgeschützt" : " · Read only";
+    if (timer.summary.textContent !== summary) timer.summary.textContent = summary;
+  }
+
+  async _setTimer(timer, hours) {
+    if (timer !== this._timer || timer.group.hidden || timer.pending ||
+        !Number.isSafeInteger(hours) || hours < 0 ||
+        (hours === 0 ? timer.continuous.disabled : timer.apply.disabled)) return;
+    const error = this._error;
+    error.textContent = "";
+    timer.pending = true;
+    this._syncTimer(timer);
+    try {
+      await this._hass.callService("bosch_dry", "set_laundry_timer", {
+        entity_id: timer.entity, hours,
+      });
+    } catch {
+      error.textContent = german(this._hass)
+        ? "Die Laufzeit konnte nicht eingestellt werden." : "Could not set the laundry timer.";
+    } finally {
+      timer.pending = false;
+      this._syncTimer(timer);
     }
   }
 
@@ -365,7 +479,7 @@ class BoschDryEditor extends HTMLElement {
     const hass = this._hass;
     const de = german(hass);
     this._title.textContent = de ? "Luftentfeuchter" : "Dehumidifier";
-    const choices = devices(hass).map(({ device_id, entity_id }) => {
+    const choices = devices(hass, this.view).map(({ device_id, entity_id }) => {
       const device = hass.devices?.[device_id];
       const label = [...new Set([deviceName(device), device?.model].filter(Boolean))];
       return [label.join(" · ") + " (" + entity_id + ")", device_id];
@@ -382,14 +496,27 @@ class BoschDryEditor extends HTMLElement {
   }
 }
 
+class BoschDryControlCard extends BoschDryCard {
+  static view = "control";
+}
+
+class BoschDryStatusCard extends BoschDryCard {
+  static view = "status";
+}
+
 if (!customElements.get(tag)) {
   customElements.define(tag + "-editor", BoschDryEditor);
   customElements.define(tag, BoschDryCard);
+  customElements.define("bosch-dry-control-card", BoschDryControlCard);
+  customElements.define("bosch-dry-status-card", BoschDryStatusCard);
   window.customCards ??= [];
+  const de = navigator.language.startsWith("de");
   window.customCards.push({
-    type: tag, name: "Bosch Dry", preview: true,
-    description: navigator.language.startsWith("de")
-      ? "Luftentfeuchter mit Kindersicherung, Display und Gerätestatus"
-      : "Dehumidifier with child lock, display and device status",
+    type: "bosch-dry-control-card", name: de ? "Bosch Dry – Steuerung" : "Bosch Dry – Controls",
+    preview: true,
+    description: de ? "Luftfeuchte, Betriebsmodus und Wäschetimer" : "Humidity, mode and laundry timer",
+  }, {
+    type: "bosch-dry-status-card", name: "Bosch Dry – Status", preview: true,
+    description: de ? "Temperatur, Wassertank und Betriebszustand" : "Temperature, water tank and operating status",
   });
 }
