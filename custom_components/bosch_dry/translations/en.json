@@ -7,7 +7,7 @@
       },
       "authorize": {
         "title": "Authorize Bosch Dry",
-        "description": "Open {login_url} in a private desktop browser window. Before signing in, enable F12 → Network → Preserve log. If the console shows only com.bosch.tt.dashtt.pointt:, filter by has-response-header:location in Chrome or Edge. Check the last SingleKey redirects under Headers → Response Headers → Location. Enter the code and state values from the same app redirect here. The code is single-use and expires quickly.",
+        "description": "Open {login_url} in a private desktop browser window. Keep this dialog open. Before signing in, enable F12 → Network → Preserve log. After signing in, look for “Failed to launch” in Console. If you see only com.bosch.tt.dashtt.pointt:, filter Network by has-response-header:location and check Response Headers → Location on the last redirects. From the same app redirect, enter only the values after code= and state= up to the next & or the end of the URL in the two fields. The code expires quickly and works once.",
         "data": {
           "code": "One-time authorization code",
           "state": "Authorization state"
