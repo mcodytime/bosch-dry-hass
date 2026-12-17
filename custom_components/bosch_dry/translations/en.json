@@ -7,7 +7,7 @@
       },
       "authorize": {
         "title": "Authorize Bosch Dry",
-        "description": "Open {login_url} in a private desktop browser window. Before signing in, open Developer Tools (F12) and select Network. After you sign in, find the redirect URL containing code= and copy its code and state values here. The browser may fail to open the HomeCom app after sign-in; this is expected. The code is single-use and expires quickly.",
+        "description": "Open {login_url} in a private desktop browser window. Keep this dialog open. Before signing in, enable F12 → Network → Preserve log. After signing in, look for “Failed to launch” in Console. If you see only com.bosch.tt.dashtt.pointt:, filter Network by has-response-header:location and check Response Headers → Location on the last redirects. From the same app redirect, enter only the values after code= and state= up to the next & or the end of the URL in the two fields. The code expires quickly and works once.",
         "data": {
           "code": "One-time authorization code",
           "state": "Authorization state"
@@ -70,6 +70,18 @@
       },
       "idle": {
         "name": "Idle"
+      }
+    }
+  },
+  "services": {
+    "set_laundry_timer": {
+      "name": "Set laundry timer",
+      "description": "Set the duration from now. Select laundry mode first.",
+      "fields": {
+        "hours": {
+          "name": "Hours",
+          "description": "Whole hours or 0 for continuous operation."
+        }
       }
     }
   }

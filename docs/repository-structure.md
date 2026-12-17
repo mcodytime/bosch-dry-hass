@@ -11,7 +11,10 @@ aus `custom_components/<domain>`; hier ist die Domain `bosch_dry`.
 ├── .github/
 │   ├── dependabot.yml
 │   └── workflows/validate.yml
+├── assets/bosch-dry.svg
 ├── custom_components/bosch_dry/
+│   ├── LICENSE
+│   ├── NOTICE
 │   ├── brand/icon.png
 │   ├── translations/
 │   ├── __init__.py
@@ -26,6 +29,7 @@ aus `custom_components/<domain>`; hier ist die Domain `bosch_dry`.
 │   ├── manifest.json
 │   ├── mqtt.py
 │   ├── sensor.py
+│   ├── services.yaml
 │   ├── session.py
 │   └── switch.py
 ├── docs/repository-structure.md
@@ -63,8 +67,9 @@ Integration:
 - `entity.py` registriert Entitäten erst, wenn ein Coordinator ein unterstütztes
   Modell erkannt hat. Die Prüfung wird von allen Plattformen gemeinsam genutzt.
 - `humidifier.py` stellt Ein/Aus, Ziel-Feuchte und Betriebsmodi bereit.
-- `bosch-dry-card.js` kombiniert die native Luftentfeuchterkarte mit den Schaltern
-  und Sensoren des ausgewählten Geräts.
+- `bosch-dry-card.js` stellt die Steuerung und die Statusanzeige als zwei
+  Karten bereit. Die kombinierte Karte bleibt für bestehende Dashboards erhalten.
+- `services.yaml` beschreibt die Aktion für die Laufzeit im Wäschemodus.
 - `switch.py` schaltet die Kindersicherung und das Display ein und aus.
 - `sensor.py` stellt Luftfeuchtigkeit und Raumtemperatur bereit.
 - `binary_sensor.py` stellt Statuswerte wie vollen Wasserbehälter und
@@ -73,7 +78,12 @@ Integration:
   gemeinsam verwendete Konstanten.
 - `translations/de.json` und `translations/en.json` enthalten die deutschen und
   englischen Namen der Entitäten und Konfigurationsschritte.
-- `brand/icon.png` enthält das Integrationssymbol.
+- `brand/icon.png` zeigt einen stilisierten Luftentfeuchter mit Lüftungsschlitzen,
+  Tropfen und Wassertank. Die [SVG-Quelldatei](https://github.com/mcodytime/bosch-dry-hass/blob/main/assets/bosch-dry.svg)
+  wurde für dieses Projekt aus geometrischen Formen erstellt. Sie enthält
+  keine fremden Bilder, Schriften oder Logos. Für SVG und PNG gilt die
+  MIT-Lizenz des Projekts. Das PNG lässt sich im Repository mit librsvg
+  erzeugen (`rsvg-convert assets/bosch-dry.svg -o custom_components/bosch_dry/brand/icon.png`).
 
 Der Ablauf ist: `config_flow.py` legt einen Konfigurationseintrag an,
 `__init__.py` startet dessen Sitzung, `coordinator.py` sammelt Gerätedaten,
@@ -110,4 +120,7 @@ Python-Paket; `conftest.py` stellt gemeinsame Testobjekte und Fixtures bereit.
   Veröffentlichung.
 - `README.md` beschreibt Installation und Nutzung. `CONTRIBUTING.md` enthält
   Hinweise für Beiträge.
-- `LICENSE` enthält die MIT-Lizenz. `NOTICE` dokumentiert die Code-Attribution.
+- `LICENSE` enthält die MIT-Lizenz. `NOTICE` nennt die ursprünglichen Projekte.
+  Beide Dateien liegen zusätzlich im Integrationsordner, damit sie bei einer
+  Installation über HACS oder durch manuelles Kopieren erhalten bleiben.
+  Die Tests prüfen die Kopien auf bytegenaue Übereinstimmung.

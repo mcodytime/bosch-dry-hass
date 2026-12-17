@@ -1,0 +1,15 @@
+set_laundry_timer:
+  target:
+    entity:
+      integration: bosch_dry
+      domain: humidifier
+  fields:
+    hours:
+      required: true
+      example: 3
+      selector:
+        number:
+          min: 0
+          step: 1
+          mode: box
+          unit_of_measurement: h

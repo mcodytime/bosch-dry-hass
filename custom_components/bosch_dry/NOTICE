@@ -1,0 +1,23 @@
+Bosch Dry for Home Assistant
+Copyright (c) 2026 mcodytime
+
+This independent community integration includes code adapted from
+Bosch HomeCom Easy for Home Assistant, including entity behavior.
+Copyright (c) 2025 serbanb11
+https://github.com/serbanb11/bosch-homecom-hass
+License: MIT (see LICENSE)
+
+The integration also uses the separately installed homecom_alt library.
+Copyright (c) 2025 serbanb11
+https://github.com/serbanb11/homecom_alt
+License: MIT
+
+Modifications and additional functionality target Bosch Dry dehumidifiers.
+The dehumidifier icon was drawn directly as SVG for this project without
+third-party images, fonts or logos. The source (assets/bosch-dry.svg in
+the repository) and its PNG export (brand/icon.png in the integration)
+are distributed under the project's MIT license.
+
+Bosch does not sponsor, endorse or support this project. The project is
+independent of Bosch and the upstream maintainers. Product names and
+trademarks identify compatible products and belong to their respective owners.

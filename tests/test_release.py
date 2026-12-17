@@ -28,6 +28,14 @@ def test_conflicting_labels():
         release.next_version("0.2.0", ["feature", "bugfix"])
 
 
+@pytest.mark.parametrize("filename", ["LICENSE", "NOTICE"])
+def test_installed_notices_match_repository(filename):
+    """HACS and manual copies only include the integration directory."""
+    original = Path(filename).read_bytes()
+    assert original.strip()
+    assert (release.MANIFEST.parent / filename).read_bytes() == original
+
+
 def test_release_retry(tmp_path, monkeypatch):
     """Use a local bare remote and simulate a failed GitHub upload."""
     git = release.git
@@ -47,6 +55,7 @@ def test_release_retry(tmp_path, monkeypatch):
         path.write_text(f'{key} = "0.2.0"\n')
     for file in ("LICENSE", "NOTICE"):
         Path(file).write_text(file)
+        (release.MANIFEST.parent / file).write_text(file)
     git("add", ".")
     git("commit", "-m", "Base")
     git("tag", "v0.2.0")
@@ -88,7 +97,10 @@ def test_release_retry(tmp_path, monkeypatch):
                 json.loads(archive.read("bosch_dry/manifest.json"))["version"]
                 == "0.3.0"
             )
-            assert "bosch_dry/NOTICE" in archive.namelist()
+            for filename in ("LICENSE", "NOTICE"):
+                member = f"bosch_dry/{filename}"
+                assert archive.namelist().count(member) == 1
+                assert archive.read(member) == Path(filename).read_bytes()
         uploads.append(Path(args[-2]).read_text())
         if len(uploads) == 1:
             raise ConnectionError

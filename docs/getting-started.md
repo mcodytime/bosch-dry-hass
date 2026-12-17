@@ -24,45 +24,55 @@ For a manual installation, copy `custom_components/bosch_dry` into
 2. Enter the SingleKey ID account name requested by the form. This is your
    Bosch account name (usually your email address), not the one-time
    authorization code.
-3. Open the authorization URL shown by Home Assistant in a private or
-   incognito window on a desktop browser. Use the fresh link shown for this
-   setup attempt; authorization links contain values specific to the current
-   Home Assistant flow.
-4. Sign in to SingleKey ID and approve access to your HomeCom Easy account. The
-   browser may appear to do nothing or report that it could not open the
-   `com.bosch.tt.dashtt.pointt://app/login` link. This is expected: Bosch
-   redirects to the HomeCom mobile app, which may not be installed on the
-   computer.
-5. Retrieve the redirect values using either method:
+3. Keep the Home Assistant dialog open. Open the login link **from this
+   dialog** in a private Chrome or Edge window on a computer. Each setup attempt
+   has its own `state` and security challenge. A link from another guide or a
+   previous attempt will not work. On a phone the HomeCom app may intercept
+   the redirect.
+4. Before signing in, press `F12` in the login tab, open **Network → All**,
+   enable recording and select **Preserve log**. Sign in to SingleKey ID and
+   approve access if prompted.
+5. Open **Console** and look for the HomeCom app redirect in a red
+   `Failed to launch` message. The page may appear stuck because the browser
+   cannot open the app. If the message shows only `com.bosch.tt.dashtt.pointt:`,
+   use the network log described below.
+6. Copy the two values from **one app redirect** into the corresponding
+   Home Assistant fields. Each value ends at the next `&` or the end of the
+   URL. Submit promptly. The authorization code expires quickly and works once.
 
-   - **Chrome or Edge Console:** Open Developer Tools with `F12` and select
-     **Console**. Find the red `Failed to launch` message containing the
-     `com.bosch.tt.dashtt.pointt://app/login?...` redirect. The message remains
-     in the console if you open Developer Tools after signing in.
-   - **Network tab:** Open Developer Tools before signing in, select
-     **Network**, and enable **Preserve log** if available. After the redirect
-     fails, find the request whose URL contains `code=`.
+For example, this fictional redirect has two values:
 
-   From the redirect URL, copy the values of the `code` and `state` query
-   parameters. The code often ends in `-1`.
-6. Enter the `code` and `state` values in their separate Home Assistant fields.
-   Do not paste the whole redirect URL into either field. Submit both values
-   promptly: the code is single-use and expires quickly. If it expires or Home
-   Assistant rejects it, start a new authorization attempt for fresh values.
+```text
+com.bosch.tt.dashtt.pointt://app/login?code=EXAMPLE-1&state=DEMO_42
+```
 
-Use a desktop browser for this step; mobile browsers may hand the redirect to
-the HomeCom app, and their developer tools are not readily available. A
-community-made [SingleKey Code Catcher](https://github.com/Tozzi89/SingleKey-Code-Catcher)
-Firefox add-on is another option. It is a third-party tool, not maintained by
-this project; review its permissions and trust before using it.
+| Home Assistant field | Example input |
+| --- | --- |
+| `code` | `EXAMPLE-1` |
+| `state` | `DEMO_42` |
 
-For comparison, see the [original Bosch HomeCom setup guide](https://github.com/serbanb11/bosch-homecom-hass#setup).
-Unlike that guide's integration, Bosch Dry requires the `code` and `state` to
-be entered separately.
+Match the parameter names even if the order changes. Ignore other parameters
+such as `session_state`. Bosch Dry exchanges the code for tokens automatically.
+The [original HomeCom guide](https://github.com/serbanb11/bosch-homecom-hass#setup)
+allows pasting a complete console line or URL. Bosch Dry requires both values
+separately, without `code=`, `state=` or quotation marks.
 
-The integration uses the authorization code only to establish its Bosch
-session. The `code` and `state` belong to this login attempt; do not share the
-redirect URL, code, or state with anyone.
+#### If the console omits the values
+
+- Return to **Network** in the login tab. Filter by `has-response-header:location`.
+  Select the most recent redirects in turn and check **Headers → Response
+  Headers → Location** for the full app redirect shown above.
+- If necessary, clear the filter and use the Network search (magnifying glass)
+  to search headers and responses for `com.bosch.tt.dashtt.pointt://app/login?`.
+  The initial sign-in request contains a `state` but no authorization code.
+- If the app redirect contains `error=` instead of `code=`, no code was issued.
+  If either value is missing, expired or rejected, restart setup and use the
+  new dialog's link. Never mix values from different attempts.
+
+Keep redirect URLs, console screenshots and network logs private. The
+[SingleKey Code Catcher](https://github.com/Tozzi89/SingleKey-Code-Catcher)
+Firefox extension targets other integrations. Its documentation does not
+confirm that it exposes both values required by Bosch Dry.
 
 ## Account session note
 
@@ -72,12 +82,13 @@ Bosch account shared with the dehumidifier.
 
 ## Bosch Dry dashboard card
 
-The integration registers the card with the Home Assistant frontend. No separate
+The integration registers both cards with the Home Assistant frontend. No separate
 frontend package or dashboard resource is needed. After installation or an
 update, restart Home Assistant and reload any open dashboard tabs.
 
 1. Edit your dashboard and choose **Add card**.
-2. Search for **Bosch Dry** and select the card.
+2. Search for **Bosch Dry** and choose **Bosch Dry – Controls** or
+   **Bosch Dry – Status**. You can place them on different dashboards.
 3. Choose the dehumidifier by name and model. The entity ID distinguishes
    devices with identical names. Save the card.
 
@@ -88,8 +99,11 @@ the device are shown. The same panel shows the confirmed state of the
 dehumidifier, child lock, and display. The three round buttons below the mode
 selector control power, child lock, and display from left to right. Active buttons
 are blue. The child icon shows a closed or open padlock, and a crossed-out
-monitor indicates that the display is off. A separate card below shows room
-temperature, tank, defrosting, pump, and idle status. Disabled entities are omitted.
+monitor indicates that the display is off.
+
+The separate status card shows room humidity, temperature, tank, defrosting,
+pump, and idle status. It also works without the dehumidifier control entity.
+Disabled entities are omitted.
 
 The selection is stored by Home Assistant device ID. If you remove a device
 and add it again with a different ID, select it again in the editor. The card
@@ -99,8 +113,38 @@ For manual dashboard configuration, replace the placeholder with the device ID
 from the end of the Home Assistant device page URL.
 
 ```yaml
-type: custom:bosch-dry-card
+type: custom:bosch-dry-control-card
 device_id: YOUR_HOME_ASSISTANT_DEVICE_ID
+```
+
+```yaml
+type: custom:bosch-dry-status-card
+device_id: YOUR_HOME_ASSISTANT_DEVICE_ID
+```
+
+The previous `custom:bosch-dry-card` type keeps both panels together. To split
+an existing card, add the two new cards and remove the old one after checking
+the device selections.
+
+## Laundry timer
+
+1. Select **Laundry** and wait for confirmation from the dehumidifier.
+2. Enter whole hours and press **Apply**. The duration starts when you apply
+   it. The card displays the end time reported by Bosch in the Home Assistant
+   time zone. Applying a new duration replaces the previous deadline.
+3. Choose **Continuous** to remove the deadline without stopping laundry mode.
+
+The timer is shown only when the device reports support. A read-only timer
+cannot be changed. The timer is stored on the device. For automations, call
+the following action after the device reports `mode: laundry`. Use `hours: 0`
+for continuous operation.
+
+```yaml
+action: bosch_dry.set_laundry_timer
+target:
+  entity_id: humidifier.example
+data:
+  hours: 3
 ```
 
 ## More help

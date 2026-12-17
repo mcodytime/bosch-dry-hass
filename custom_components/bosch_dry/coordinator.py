@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Any, Final
 
 from aiohttp import ClientError
@@ -72,6 +72,7 @@ class DryCoordinator(DataUpdateCoordinator[DryState]):
             name=f"Bosch Dry {_masked_serial(serial)}",
             update_interval=UPDATE_INTERVAL,
             always_update=True,
+            config_entry=entry,
         )
         self.entry = entry
         self.session = session
@@ -100,6 +101,14 @@ class DryCoordinator(DataUpdateCoordinator[DryState]):
             return
         self.async_set_updated_data(self._build(payload))
 
+    @callback
+    def async_check_model(self) -> None:
+        """Resolve late identity without waiting for another shadow update."""
+        if self.data is None or device_model(self.data.info) is not None:
+            return
+        if device_model(self.appliance.info) is not None:
+            self.async_set_updated_data(self._build({}, connected=self.data.connected))
+
     async def _async_update_data(self) -> DryState:
         """Fetch the latest shadow and keep the shared session alive."""
         try:
@@ -117,10 +126,10 @@ class DryCoordinator(DataUpdateCoordinator[DryState]):
                 _masked_serial(self.serial),
                 type(err).__name__,
             )
-            return replace(self.data or DryState(), connected=False)
+            return self._build({}, connected=False)
         return self._build(payload)
 
-    def _build(self, payload: Mapping[str, Any]) -> DryState:
+    def _build(self, payload: Mapping[str, Any], *, connected: bool = True) -> DryState:
         """Merge partial shadow updates and attach push-only device metadata."""
         previous = self.data or DryState()
         info = {**previous.info, **(self.appliance.info or {})}
@@ -128,6 +137,7 @@ class DryCoordinator(DataUpdateCoordinator[DryState]):
             self.session.client.exclude_serial(self.serial)
             return DryState(info=info, connected=False)
         state = DryState(
+            connected=connected,
             reported=reported_fields(previous.reported, payload.get("reported")),
             sensor=self.appliance.sensor or previous.sensor,
             metadata=self.appliance.metadata or previous.metadata,

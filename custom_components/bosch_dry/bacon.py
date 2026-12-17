@@ -5,7 +5,7 @@ from typing import Any, TypeGuard
 
 from homecom_alt import decode_jwt_sub
 
-from .const import DRY_MODELS, DRY_MODES
+from .const import DRY_MODELS, DRY_MODES, LAUNDRY_TIMER, MAX_TIMESTAMP
 
 
 def device_model(info: object) -> str | None:
@@ -16,7 +16,9 @@ def device_model(info: object) -> str | None:
     if not isinstance(appliance, Mapping):
         return None
     model = appliance.get("type")
-    return model if isinstance(model, str) and model else None
+    if not isinstance(model, str) or not model.strip():
+        return None
+    return model.strip().lower().replace(" ", "_")
 
 
 def is_dry_model(info: object) -> bool:
@@ -80,6 +82,12 @@ def reported_fields(previous: dict[str, Any], update: object) -> dict[str, Any]:
         value = update.get(key)
         if isinstance(value, bool):
             result[key] = value
+    if LAUNDRY_TIMER in update:
+        end = update[LAUNDRY_TIMER]
+        if type(end) is int and 0 <= end <= MAX_TIMESTAMP:
+            result[LAUNDRY_TIMER] = end
+        else:
+            result.pop(LAUNDRY_TIMER, None)
     humidity = update.get("humiditySetpoint")
     if valid_percentage(humidity):
         result["humiditySetpoint"] = humidity

@@ -1,5 +1,9 @@
 # Bosch Dry
 
+> **Unofficial community integration.** This project is independent of Bosch.
+> Bosch does not endorse, sponsor or support it. Product names and trademarks
+> are used solely to identify compatible products and services.
+
 [Documentation](https://mcodytime.github.io/bosch-dry-hass/) · [Repository](https://github.com/mcodytime/bosch-dry-hass)
 
 Home Assistant custom integration for Bosch 6000i and 8000i dehumidifiers
@@ -33,7 +37,6 @@ does not provide them, the integration uses 40–70% in 5% steps.
 - Internet access to Bosch HomeCom and its MQTT service.
 
 The integration uses `homecom_alt` 1.11.0 to communicate with Bosch services.
-It is a community project and is not affiliated with or supported by Bosch.
 
 ## Installation
 
@@ -44,25 +47,30 @@ integration can be installed manually by copying
 Home Assistant.
 
 Then add **Bosch Dry** from **Settings → Devices & Services → Add Integration**.
-Enter the SingleKey ID account name, then open the authorization URL shown by
-the form in a private window on a desktop browser. Before signing in, open the
-browser's Developer Tools (`F12`) and select **Network**. After you sign in,
-find the redirect request containing `code=` and copy its `code` and `state`
-values into Home Assistant. The browser may fail to open the HomeCom app after
-sign-in; this is expected. The code is single-use and expires quickly, so enter
-both values promptly. See [detailed authorization steps](docs/getting-started.md#find-the-authorization-code-and-state)
-for more help. The account must have the dry device commissioned in HomeCom
-Easy.
+Use the SingleKey ID for the HomeCom Easy account that has access to the device.
+
+1. Keep the setup dialog open. Open its current login link in a private desktop
+   browser window. Before signing in, enable **F12 → Network → Preserve log**.
+2. Sign in, then check **Console** for the HomeCom app redirect. If the browser
+   shows only `com.bosch.tt.dashtt.pointt:`, check **Network → Headers → Response
+   Headers → Location** on the last SingleKey redirects.
+3. Enter only the values of `code` and `state` from the same app redirect in the
+   two Bosch Dry fields. Submit promptly. The code expires quickly and works once.
+
+See the [example and troubleshooting steps](docs/getting-started.md#find-the-authorization-code-and-state).
 
 SingleKey ID may allow only one active HomeCom session per account. If Bosch
 HomeCom or another integration is already using that account, use a dedicated
 Bosch account shared with the dehumidifier.
 
-## Dashboard card
+## Dashboard cards
 
-After restarting Home Assistant, reload the dashboard, choose **Edit → Add card
-→ Bosch Dry**, and select your dehumidifier. The bundled card combines the
-native humidity dial with Bosch switches, room temperature, and device status.
+After restarting Home Assistant, reload the dashboard and choose **Edit → Add
+card**. Add **Bosch Dry – Controls** and **Bosch Dry – Status** independently.
+The original combined card still works on existing dashboards.
+
+Select **Laundry** on the controls card to set the duration in whole hours on
+supported devices. Choose **Continuous** to clear the deadline.
 See the [card setup guide](docs/getting-started.md#bosch-dry-dashboard-card).
 
 ## Known limitations
@@ -98,7 +106,10 @@ See the [online documentation](https://mcodytime.github.io/bosch-dry-hass/) for 
 
 ## License and attribution
 
-This project is distributed under the MIT License. Parts of the entity behavior
-were adapted from the MIT-licensed
-[`bosch-homecom-hass`](https://github.com/serbanb11/bosch-homecom-hass) project.
-See [NOTICE](NOTICE) for attribution.
+Bosch Dry is distributed under the [MIT License](LICENSE). It includes
+code adapted from [bosch-homecom-hass](https://github.com/serbanb11/bosch-homecom-hass)
+and uses [homecom_alt](https://github.com/serbanb11/homecom_alt) as a separate
+dependency. Both projects are MIT-licensed by serbanb11.
+
+See [NOTICE](NOTICE) for credits. Keep `LICENSE` and `NOTICE` with
+the integration when copying or redistributing it.

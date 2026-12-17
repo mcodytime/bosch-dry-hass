@@ -59,7 +59,7 @@ function fixture() {
 
 test("picker and editor persist a device ID, not a translated name", () => {
   const hass = fixture();
-  assert.equal(window.customCards[0].type, "bosch-dry-card");
+  assert.deepEqual(window.customCards.map(c => c.type), ["bosch-dry-control-card", "bosch-dry-status-card"]);
   const editor = Card.getConfigElement();
   editor.hass = hass;
   editor.setConfig({ type: "custom:bosch-dry-card", ...Card.getStubConfig(hass) });
@@ -233,4 +233,81 @@ test("ignore mismatched domains and malformed mode lists", async () => {
   await card.connectedCallback();
   assert.equal(card._controls[2].entity, "switch.renamed_1");
   assert.ok(card._modes.group.hidden);
+});
+
+test("the two cards mount independently and status works without a dial", async () => {
+  const hass = fixture();
+  const Control = elements.get("bosch-dry-control-card");
+  const Status = elements.get("bosch-dry-status-card");
+  const control = new Control();
+  control.setConfig({ device_id: "b" });
+  control.hass = hass;
+  await control.connectedCallback();
+  assert.equal(control._card.config.entity, "humidifier.renamed_8");
+  assert.equal(control._status, null);
+  delete hass.states["humidifier.renamed_0"];
+  hass.entities["sensor.humidity"] = {
+    platform: "bosch_dry", device_id: "a", entity_id: "sensor.humidity", translation_key: "humidity",
+  };
+  hass.states["sensor.humidity"] = { state: "45" };
+  const status = new Status();
+  status.setConfig(Status.getStubConfig(hass));
+  status.hass = hass;
+  await status.connectedCallback();
+  assert.equal(status._card, null);
+  assert.equal(status._controls.length, 0);
+  assert.equal(status._status.config.title, "Dry a");
+  assert.equal(status._status.config.entities.length, 6);
+  assert.equal(status._status.hass, hass);
+  assert.ok(status._status.config.entities.every(row => hass.entities[row.entity].device_id === "a"));
+  const editor = Status.getConfigElement();
+  editor.hass = hass;
+  editor.setConfig({ device_id: "a" });
+  assert.equal(editor._select.value, "a");
+});
+
+test("laundry timer uses whole hours, explicit continuous mode and confirmed end time", async () => {
+  const hass = fixture();
+  const entity_id = "humidifier.renamed_0";
+  const attrs = { mode: "auto", available_modes: ["auto", "laundry"], laundry_timer_end: 0, laundry_timer_writable: true };
+  hass.states[entity_id].attributes = attrs;
+  hass.config = { time_zone: "Europe/Berlin" };
+  const calls = [];
+  hass.callService = async (...args) => calls.push(args);
+  const Control = elements.get("bosch-dry-control-card");
+  const card = new Control();
+  card.setConfig({ device_id: "a" });
+  card.hass = hass;
+  await card.connectedCallback();
+  const timer = card._timer;
+  assert.equal(timer.group.hidden, true);
+  attrs.mode = "laundry";
+  card.hass = hass;
+  assert.equal(timer.group.hidden, false);
+  assert.equal(timer.summary.textContent, "Dauerbetrieb");
+  for (const value of ["", "0", "-1", "1.5"]) {
+    timer.input.value = value;
+    timer.input.oninput();
+    assert.ok(timer.apply.disabled);
+    await timer.apply.onclick();
+  }
+  assert.equal(calls.length, 0);
+  timer.input.value = "3";
+  timer.input.oninput();
+  await timer.apply.onclick();
+  assert.deepEqual(calls.pop(), ["bosch_dry", "set_laundry_timer", { entity_id, hours: 3 }]);
+  assert.equal(timer.summary.textContent, "Dauerbetrieb");
+  attrs.laundry_timer_end = 1893456000;
+  card.hass = hass;
+  assert.match(timer.summary.textContent, /Ende: .*01:00/);
+  await timer.continuous.onclick();
+  assert.deepEqual(calls.pop(), ["bosch_dry", "set_laundry_timer", { entity_id, hours: 0 }]);
+  attrs.laundry_timer_writable = false;
+  card.hass = hass;
+  assert.ok(timer.apply.disabled && timer.continuous.disabled);
+  await timer.continuous.onclick();
+  assert.equal(calls.length, 0);
+  delete attrs.laundry_timer_writable;
+  card.hass = hass;
+  assert.equal(timer.group.hidden, true);
 });

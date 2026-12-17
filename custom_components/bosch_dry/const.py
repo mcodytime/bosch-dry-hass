@@ -22,3 +22,6 @@ CONF_STATE: Final = "state"
 
 DRY_MODELS: Final = ("dry_6000i", "dry_8000i")
 DRY_MODES: Final = ("auto", "night", "laundry")
+
+LAUNDRY_TIMER: Final = "laundryModeTimestamp"
+MAX_TIMESTAMP: Final = 2**32 - 1

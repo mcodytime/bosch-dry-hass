@@ -87,16 +87,9 @@ def package(tag, path):
     """Build the same installation layout as v0.2.0 from tracked files only."""
     with ZipFile(path, "w", ZIP_DEFLATED) as archive:
         files = git("ls-tree", "-r", "--name-only", tag, "--", str(MANIFEST.parent))
-        for filename in [*files.splitlines(), "LICENSE", "NOTICE"]:
+        for filename in files.splitlines():
             data = subprocess.check_output(["git", "show", f"{tag}:{filename}"])
-            archive.writestr(
-                (
-                    filename.removeprefix("custom_components/")
-                    if "/" in filename
-                    else f"bosch_dry/{filename}"
-                ),
-                data,
-            )
+            archive.writestr(filename.removeprefix("custom_components/"), data)
 
 
 def publish(tag):
