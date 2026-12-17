@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import math
-from collections.abc import Mapping
 from typing import Any
 
 from homeassistant.components.humidifier import (
@@ -14,15 +12,13 @@ from homeassistant.components.humidifier import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
-from homecom_alt import ApiError
 
-from .bacon import state_block
+from .bacon import valid_percentage
 from .const import DRY_MODES
 from .coordinator import DryCoordinator
-from .entity import add_dry_model_entities
+from .entity import DryControl, add_dry_model_entities
 
 PARALLEL_UPDATES = 1
 
@@ -38,36 +34,16 @@ async def async_setup_entry(
     )
 
 
-class BoschDryHumidifier(CoordinatorEntity[DryCoordinator], HumidifierEntity):
+class BoschDryHumidifier(DryControl, HumidifierEntity):
     """Bosch 6000i/8000i dehumidifier controls."""
 
-    _attr_has_entity_name = True
     _attr_translation_key = "dehumidifier"
     _attr_device_class = HumidifierDeviceClass.DEHUMIDIFIER
     _attr_supported_features = HumidifierEntityFeature.MODES
-    _attr_should_poll = False
 
     def __init__(self, coordinator: DryCoordinator) -> None:
         """Create the native Home Assistant humidifier entity."""
-        super().__init__(coordinator)
-        self._attr_unique_id = f"{coordinator.serial}-dehumidifier"
-        self._attr_device_info = coordinator.device_info
-
-    @property
-    def available(self) -> bool:
-        """Mark the entity unavailable while Bosch reports the device offline."""
-        data = self.coordinator.data
-        return super().available and data.info.get("online") is not False
-
-    @property
-    def _reported(self) -> dict[str, Any]:
-        """Return the latest reported device state."""
-        return self.coordinator.data.reported
-
-    @property
-    def _metadata(self) -> dict[str, Any]:
-        """Return writable capability metadata for the device."""
-        return state_block(self.coordinator.data.metadata)
+        super().__init__(coordinator, "dehumidifier")
 
     @property
     def is_on(self) -> bool | None:
@@ -87,33 +63,38 @@ class BoschDryHumidifier(CoordinatorEntity[DryCoordinator], HumidifierEntity):
         value = self._reported.get("humiditySetpoint")
         return value if type(value) in (int, float) else None
 
-    def _bound(self, name: str, default: float) -> float:
-        """Return a numeric humidity limit or the supplied fallback."""
-        capability = self._metadata.get("humiditySetpoint", {})
-        value = capability.get(name) if isinstance(capability, dict) else None
-        if (
-            isinstance(value, bool)
-            or not isinstance(value, (int, float))
-            or not math.isfinite(value)
-        ):
+    @property
+    def _limits(self) -> tuple[int, int, int]:
+        """Accept only usable whole-percent ranges for the integer HA service."""
+        capability = self._metadata.get("humiditySetpoint")
+        if not isinstance(capability, dict):
+            return 40, 70, 5
+
+        def percent(key: str, default: int) -> int:
+            value = capability.get(key)
+            if valid_percentage(value) and float(value).is_integer():
+                return int(value)
             return default
-        return float(value)
+
+        low, high, step = percent("min", 40), percent("max", 70), percent("step", 5)
+        if low >= high:
+            return 40, 70, 5
+        return low, high, step or 5
 
     @property
     def min_humidity(self) -> float:
         """Return the lowest supported humidity target."""
-        return self._bound("min", 40)
+        return self._limits[0]
 
     @property
     def max_humidity(self) -> float:
         """Return the highest supported humidity target."""
-        return self._bound("max", 70)
+        return self._limits[1]
 
     @property
     def target_humidity_step(self) -> float:
         """Return the device's humidity target increment."""
-        step = self._bound("step", 5)
-        return step if step > 0 else 5
+        return self._limits[2]
 
     @property
     def available_modes(self) -> list[str]:
@@ -145,29 +126,6 @@ class BoschDryHumidifier(CoordinatorEntity[DryCoordinator], HumidifierEntity):
             return HumidifierAction.IDLE
         return HumidifierAction.DRYING if sensor.get("idleState") is False else None
 
-    async def _async_set(self, payload: Mapping[str, Any]) -> None:
-        """Send desired shadow values and wait for a fresh reported state."""
-        for field in payload:
-            capability = self._metadata.get(field)
-            setting_humidity_after_laundry = (
-                field == "humiditySetpoint" and payload.get("opMode") == "auto"
-            )
-            if (
-                isinstance(capability, dict)
-                and capability.get("ro") is True
-                and not setting_humidity_after_laundry
-            ):
-                raise ServiceValidationError(
-                    f"{field} is read-only in the current mode"
-                )
-        try:
-            await self.coordinator.session.client.async_set_desired(
-                self.coordinator.serial, dict(payload)
-            )
-            await self.coordinator.async_request_refresh()
-        except ApiError as err:
-            raise HomeAssistantError("Could not send the Bosch command") from err
-
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn the dehumidifier on."""
         await self._async_set({"powerEnabled": True})
@@ -184,15 +142,14 @@ class BoschDryHumidifier(CoordinatorEntity[DryCoordinator], HumidifierEntity):
 
     async def async_set_humidity(self, humidity: int) -> None:
         """Set a supported humidity target, switching from laundry if needed."""
-        if type(humidity) not in (int, float) or not math.isfinite(humidity):
-            raise ServiceValidationError("Target humidity must be a finite number")
-        step = self.target_humidity_step
-        if not self.min_humidity <= humidity <= self.max_humidity:
+        if not valid_percentage(humidity) or not float(humidity).is_integer():
+            raise ServiceValidationError("Target humidity must be a whole percentage")
+        low, high, step = self._limits
+        if not low <= humidity <= high:
             raise ServiceValidationError(
                 "Target humidity is outside the supported range"
             )
-        offset = (humidity - self.min_humidity) / step
-        if not math.isclose(offset, round(offset)):
+        if (humidity - low) % step:
             raise ServiceValidationError(f"Target humidity must use {step:g}% steps")
         payload: dict[str, Any] = {"humiditySetpoint": int(humidity)}
         if self.mode == "laundry":

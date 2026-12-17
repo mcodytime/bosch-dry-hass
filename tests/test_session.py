@@ -8,19 +8,18 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryAuthFailed
-from homecom_alt import AuthFailedError, MqttNotAuthorizedError, ParsedTopic
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError
+from homecom_alt import ApiError, AuthFailedError, MqttNotAuthorizedError, ParsedTopic
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.bosch_dry.const import (
     CONF_REFRESH_TOKEN,
+    CONF_REGION,
     CONF_TOKEN,
     DOMAIN,
 )
-from custom_components.bosch_dry.coordinator import (
-    BaconSession,
-    BoschDryMqttClient,
-)
+from custom_components.bosch_dry.session import BaconSession
+from custom_components.bosch_dry.mqtt import BoschDryMqttClient
 
 
 def make_session(
@@ -45,7 +44,7 @@ def make_session(
         token_expires_at=None,
     )
     with patch(
-        "custom_components.bosch_dry.coordinator.BoschDryMqttClient",
+        "custom_components.bosch_dry.session.BoschDryMqttClient",
         return_value=client,
     ):
         session = BaconSession(hass, entry)
@@ -55,19 +54,24 @@ def make_session(
 async def test_start_creates_token_manager_and_connects(hass: HomeAssistant) -> None:
     """Start the MQTT session with a SingleKey token subject."""
     session, _entry, client = make_session(hass)
-    token_manager = SimpleNamespace(token="valid-token", refresh_token="refresh-token")
+    token_manager = SimpleNamespace(
+        token="valid-token", refresh_token="refresh-token", get_token=AsyncMock()
+    )
 
     with (
         patch(
-            "custom_components.bosch_dry.coordinator.HomeComAlt.create",
+            "custom_components.bosch_dry.session.HomeComAlt.create",
             new=AsyncMock(return_value=token_manager),
         ) as create_token_manager,
         patch(
-            "custom_components.bosch_dry.coordinator.decode_jwt_sub",
+            "custom_components.bosch_dry.session.account_subject",
             return_value="singlekey-subject",
         ),
     ):
-        await session.async_start()
+        assert await session.async_authenticate() == "valid-token"
+        client.async_connect.assert_not_awaited()
+        await session.async_start({"TEST-DEVICE"})
+        client.restrict_to_serials.assert_called_once_with({"TEST-DEVICE"})
 
     create_token_manager.assert_awaited_once()
     client.async_connect.assert_awaited_once_with("valid-token", "singlekey-subject")
@@ -117,7 +121,7 @@ async def test_ensure_connected_refreshes_near_expiry_token(
     client.token_expires_at = datetime.now(timezone.utc) + timedelta(minutes=5)
 
     with patch(
-        "custom_components.bosch_dry.coordinator.decode_jwt_sub",
+        "custom_components.bosch_dry.session.account_subject",
         return_value="rotated-subject",
     ):
         await session.async_ensure_connected()
@@ -160,13 +164,13 @@ async def test_mqtt_authorization_failure_refreshes_and_retries(
     client.async_connect.side_effect = [MqttNotAuthorizedError("unauthorized"), None]
 
     with patch(
-        "custom_components.bosch_dry.coordinator.decode_jwt_sub",
-        side_effect=["old-subject", "new-subject"],
+        "custom_components.bosch_dry.session.account_subject",
+        return_value="same-subject",
     ):
         await session._async_connect("old-token")
 
     token_manager.get_token.assert_awaited_once_with(force=True)
-    assert client.async_connect.await_args_list[1].args == ("new-token", "new-subject")
+    assert client.async_connect.await_args_list[1].args == ("new-token", "same-subject")
     assert entry.data[CONF_TOKEN] == "new-token"
     assert entry.data[CONF_REFRESH_TOKEN] == "new-refresh-token"
 
@@ -180,7 +184,7 @@ async def test_missing_jwt_subject_is_auth_failure(hass: HomeAssistant) -> None:
 
     with (
         patch(
-            "custom_components.bosch_dry.coordinator.decode_jwt_sub",
+            "custom_components.bosch_dry.session.account_subject",
             return_value=None,
         ),
         pytest.raises(ConfigEntryAuthFailed),
@@ -221,6 +225,8 @@ def test_mqtt_client_does_not_retain_raw_account_topics() -> None:
                 "state": {
                     "humiditySetpoint": {"min": 40},
                     "opMode": {"enum": ["auto"]},
+                    "childLockEnabled": {"ro": True},
+                    "displayEnabled": {"ro": True},
                     "unneeded": {"secret": "discard"},  # pragma: allowlist secret
                 }
             }
@@ -237,6 +243,8 @@ def test_mqtt_client_does_not_retain_raw_account_topics() -> None:
             "state": {
                 "humiditySetpoint": {"min": 40},
                 "opMode": {"enum": ["auto"]},
+                "childLockEnabled": {"ro": True},
+                "displayEnabled": {"ro": True},
             }
         }
     }
@@ -249,3 +257,84 @@ def test_mqtt_client_does_not_retain_raw_account_topics() -> None:
     client.restrict_to_serials({"OTHER-DEVICE"})
 
     assert client.raw_snapshot() == {}
+
+
+async def test_stopped_session_never_reconnects(hass: HomeAssistant) -> None:
+    """A queued refresh must not reopen an unloaded account."""
+    session, _entry, client = make_session(hass)
+    session.token_manager = SimpleNamespace(get_token=AsyncMock())
+    await session.async_stop()
+    with pytest.raises(ApiError, match="closed"):
+        await session.async_ensure_connected()
+    session.token_manager.get_token.assert_not_awaited()
+    client.async_connect.assert_not_awaited()
+
+
+async def test_rotation_cannot_swap_accounts(hass: HomeAssistant) -> None:
+    """Reject a changed account before persisting either rotated credential."""
+    session, entry, client = make_session(hass)
+    session.token_manager = SimpleNamespace(
+        token="other", refresh_token="replacement", get_token=AsyncMock()
+    )
+    with (
+        patch(
+            "custom_components.bosch_dry.session.account_subject",
+            side_effect=lambda token: token,
+        ),
+        pytest.raises(ConfigEntryAuthFailed),
+    ):
+        await session.async_ensure_connected()
+    assert entry.data[CONF_TOKEN] == "old-token"
+    assert entry.data[CONF_REFRESH_TOKEN] == "old-refresh-token"
+    client.async_connect.assert_not_awaited()
+
+
+def test_cache_requires_discovery_and_filters_nested_fields() -> None:
+    """Never cache data before discovery or after a device is excluded."""
+    client = BoschDryMqttClient("test")
+    meta = ParsedTopic("DRY-1", "topics", "meta")
+    data = {
+        "shadows": {
+            "state": {
+                "powerEnabled": {"ro": True, "other": "private"},
+                "opMode": {"enum": ["auto", "unknown"]},
+            }
+        }
+    }
+    client._cache_raw(meta, data)
+    assert not client.raw_snapshot()
+    client.restrict_to_serials({"DRY-1"})
+    client._cache_raw(meta, data)
+    assert client.get_metadata("DRY-1") == {
+        "shadows": {
+            "state": {"powerEnabled": {"ro": True}, "opMode": {"enum": ["auto"]}}
+        }
+    }
+    client._cache_raw(
+        ParsedTopic("DRY-1", "topics", "sensor"),
+        {
+            "items": [
+                {
+                    "relHumidity": 101,
+                    "roomTemperature": float("inf"),
+                    "waterTankFull": False,
+                }
+            ]
+        },
+    )
+    assert client.get_sensor("DRY-1") == {"waterTankFull": False}
+    client.exclude_serial("DRY-1")
+    client._cache_raw(meta, data)
+    assert not client.raw_snapshot()
+
+
+@pytest.mark.parametrize(
+    "region", ["bad/region", "bad.region", "bad:region", "bad@region"]
+)
+async def test_invalid_region_rejected_before_connection(
+    hass: HomeAssistant, region: str
+) -> None:
+    """A stored region must be a single DNS label."""
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_REGION: region})
+    with pytest.raises(ConfigEntryError):
+        BaconSession(hass, entry)

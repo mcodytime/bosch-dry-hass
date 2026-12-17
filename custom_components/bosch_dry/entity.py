@@ -1,14 +1,18 @@
 """Helpers for creating entities after device discovery."""
 
-from collections.abc import Callable
-from typing import TypeVar
+from collections.abc import Callable, Mapping
+from typing import Any, TypeVar
 
+from aiohttp import ClientError
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import callback
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homecom_alt import ApiError, InvalidSensorDataError, NotRespondingError
 
-from .bacon import device_model, is_dry_model
+from .bacon import device_model, is_dry_model, state_block
 from .coordinator import DryCoordinator
 
 EntityT = TypeVar("EntityT", bound=Entity)
@@ -69,3 +73,73 @@ def _add_entities_if_model_known(
         if entities:
             async_add_entities(entities)
     return True
+
+
+class DryEntity(CoordinatorEntity[DryCoordinator]):
+    """Share device identity and availability across all platforms."""
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+
+    def __init__(self, coordinator: DryCoordinator, key: str) -> None:
+        """Associate this entity with its device."""
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{coordinator.serial}-{key}"
+        self._attr_device_info = coordinator.device_info
+
+    @property
+    def available(self) -> bool:
+        """Mark the entity unavailable while Bosch reports the device offline."""
+        data = self.coordinator.data
+        return (
+            super().available
+            and data.connected
+            and data.info.get("online") is not False
+        )
+
+
+class DryControl(DryEntity):
+    """Validate device commands before publishing them to the shared session."""
+
+    @property
+    def _reported(self) -> dict[str, Any]:
+        """Return the latest reported device state."""
+        return self.coordinator.data.reported
+
+    @property
+    def _metadata(self) -> dict[str, Any]:
+        """Return writable capability metadata for the device."""
+        return state_block(self.coordinator.data.metadata)
+
+    async def _async_set(self, payload: Mapping[str, Any]) -> None:
+        """Send desired shadow values and wait for a fresh reported state."""
+        if not self.available or not is_dry_model(self.coordinator.data.info):
+            raise HomeAssistantError("Bosch device is unavailable")
+        metadata = self._metadata
+        for field in payload:
+            capability = metadata.get(field)
+            setting_humidity_after_laundry = (
+                field == "humiditySetpoint" and payload.get("opMode") == "auto"
+            )
+            if (
+                isinstance(capability, dict)
+                and capability.get("ro") is True
+                and not setting_humidity_after_laundry
+            ):
+                raise ServiceValidationError(
+                    f"{field} is read-only in the current mode"
+                )
+        try:
+            await self.coordinator.session.async_ensure_connected()
+            await self.coordinator.session.client.async_set_desired(
+                self.coordinator.serial, dict(payload)
+            )
+            await self.coordinator.async_request_refresh()
+        except (
+            ApiError,
+            ClientError,
+            OSError,
+            InvalidSensorDataError,
+            NotRespondingError,
+        ) as err:
+            raise HomeAssistantError("Could not send the Bosch command") from err

@@ -6,13 +6,14 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.bosch_dry.const import DOMAIN
+from custom_components.bosch_dry.bacon import reported_fields
 from custom_components.bosch_dry.coordinator import (
     DryCoordinator,
     DryState,
-    _without_none,
 )
 
 
@@ -38,13 +39,13 @@ def make_coordinator(
     return coordinator, appliance, session
 
 
-def test_without_none_drops_shadow_tombstones() -> None:
+def test_reported_fields_drops_shadow_tombstones() -> None:
     """Return only mapping values that are not null tombstones."""
-    assert _without_none({"powerEnabled": False, "humiditySetpoint": None}) == {
+    assert reported_fields({}, {"powerEnabled": False, "humiditySetpoint": None}) == {
         "powerEnabled": False
     }
-    assert _without_none(None) == {}
-    assert _without_none("invalid") == {}
+    assert reported_fields({}, None) == {}
+    assert reported_fields({}, "invalid") == {}
 
 
 async def test_build_merges_partial_shadow_updates(hass: HomeAssistant) -> None:
@@ -52,7 +53,6 @@ async def test_build_merges_partial_shadow_updates(hass: HomeAssistant) -> None:
     coordinator, appliance, _session = make_coordinator(hass)
     coordinator.data = DryState(
         reported={"powerEnabled": True, "humiditySetpoint": 55},
-        desired={"humiditySetpoint": 60},
         sensor={"relHumidity": 48},
         metadata={"shadows": {"state": {"humiditySetpoint": {"min": 40}}}},
         info={"appliance": {"type": "dry_6000i_v2"}, "online": True},
@@ -69,7 +69,6 @@ async def test_build_merges_partial_shadow_updates(hass: HomeAssistant) -> None:
     )
 
     assert result.reported == {"powerEnabled": False, "humiditySetpoint": 55}
-    assert result.desired == {"humiditySetpoint": 60}
     assert result.sensor == {"relHumidity": 48}
     assert result.metadata == {"shadows": {"state": {"humiditySetpoint": {"min": 40}}}}
     assert result.info["appliance"]["type"] == "dry_6000i_v2"
@@ -93,8 +92,9 @@ async def test_update_marks_device_offline_after_transport_failure(
     assert result.sensor == {"relHumidity": 48}
     assert result.info == {
         "appliance": {"type": "dry_6000i_v2"},
-        "online": False,
+        "online": True,
     }
+    assert not result.connected
     appliance.async_update.assert_not_awaited()
 
 
@@ -132,3 +132,73 @@ async def test_pushes_for_known_non_dry_devices_are_ignored(
     coordinator._handle_push({"reported": {"powerEnabled": False}})
 
     assert coordinator.data.reported == {"powerEnabled": True}
+
+
+async def test_device_info_after_model_discovery(hass: HomeAssistant) -> None:
+    """Use the identified series and retain the complete variant identifier."""
+    coordinator, appliance, _session = make_coordinator(hass)
+    for identifier, model in (
+        ("dry_6000i", "Dry 6000i"),
+        ("dry_8000i_v2", "Dry 8000i"),
+    ):
+        appliance.info = {"appliance": {"type": identifier}}
+        coordinator._handle_push({})
+        info = coordinator.device_info
+        assert info.name == f"Bosch {model}"
+        assert info.model == model
+        assert info.model_id == identifier
+        assert info.identifiers == {(DOMAIN, "TEST-DEVICE")}
+
+
+async def test_homecom_device_name(hass: HomeAssistant) -> None:
+    """Follow HomeCom titles without overwriting local name overrides."""
+    coordinator, appliance, _session = make_coordinator(hass)
+    appliance.info = {"appliance": {"type": "dry_8000i_v2"}}
+    coordinator._handle_push({"reported": {"customTitle": "  Keller  "}})
+    info = coordinator.device_info
+    assert info.name == "Keller"
+    assert info.model == "Dry 8000i"
+    registry = dr.async_get(hass)
+    device = registry.async_get_or_create(
+        config_entry_id=coordinator.entry.entry_id,
+        identifiers={(DOMAIN, coordinator.serial)},
+        name=info.name,
+    )
+    registry.async_update_device(device.id, name_by_user="Mein Gerät")
+    coordinator._handle_push({"reported": {"displayEnabled": False}})
+    assert coordinator.device_info.name == "Keller"
+    for title, expected in (
+        ("Waschraum", "Waschraum"),
+        ("  ", "Bosch Dry 8000i"),
+        ("Keller", "Keller"),
+        (None, "Bosch Dry 8000i"),
+    ):
+        coordinator._handle_push({"reported": {"customTitle": title}})
+        current = registry.async_get(device.id)
+        assert current.name == expected
+        assert current.name_by_user == "Mein Gerät"
+        assert coordinator.device_info.name == expected
+
+
+async def test_recovery_and_partial_identity(hass: HomeAssistant) -> None:
+    """A new response restores connectivity without losing a cached model."""
+    coordinator, appliance, session = make_coordinator(hass)
+    coordinator.data = DryState(info={"appliance": {"type": "dry_8000i"}})
+    session.async_ensure_connected.side_effect = [TimeoutError, None]
+    coordinator.data = await coordinator._async_update_data()
+    assert not coordinator.data.connected
+    appliance.info = {"online": True}
+    coordinator.data = await coordinator._async_update_data()
+    assert coordinator.data.connected
+    assert coordinator.device_info.model == "Dry 8000i"
+
+
+async def test_late_unsupported_device_is_evicted(hass: HomeAssistant) -> None:
+    """Drop previously collected state as soon as the model is known."""
+    coordinator, appliance, session = make_coordinator(hass)
+    coordinator.data = DryState(reported={"powerEnabled": True})
+    appliance.info = {"appliance": {"type": "climate_6000i"}}
+    coordinator._handle_push({"reported": {"customTitle": "Other"}})
+    assert not coordinator.data.reported
+    assert not coordinator.data.connected
+    session.client.exclude_serial.assert_called_once_with("TEST-DEVICE")

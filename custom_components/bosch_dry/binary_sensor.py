@@ -8,10 +8,9 @@ from homeassistant.components.binary_sensor import BinarySensorEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .coordinator import DryCoordinator
-from .entity import add_dry_model_entities
+from .entity import DryEntity, add_dry_model_entities
 
 STATUS_FIELDS: Final = {
     "waterTankFull": "water_tank_full",
@@ -37,25 +36,14 @@ async def async_setup_entry(
     )
 
 
-class BoschDryStatus(CoordinatorEntity[DryCoordinator], BinarySensorEntity):
+class BoschDryStatus(DryEntity, BinarySensorEntity):
     """One Bosch dehumidifier status flag."""
-
-    _attr_has_entity_name = True
 
     def __init__(self, coordinator: DryCoordinator, field: str, key: str) -> None:
         """Create one translated status sensor for a dry model."""
-        super().__init__(coordinator)
+        super().__init__(coordinator, f"dry-{key}")
         self._field = field
-        self._attr_unique_id = f"{coordinator.serial}-dry-{key}"
         self._attr_translation_key = key
-        self._attr_device_info = coordinator.device_info
-
-    @property
-    def available(self) -> bool:
-        """Mark stale status flags unavailable while the device is offline."""
-        return (
-            super().available and self.coordinator.data.info.get("online") is not False
-        )
 
     @property
     def is_on(self) -> bool | None:

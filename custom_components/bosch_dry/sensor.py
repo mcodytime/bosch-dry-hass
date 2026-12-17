@@ -13,10 +13,9 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import PERCENTAGE, UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .coordinator import DryCoordinator
-from .entity import add_dry_model_entities
+from .entity import DryEntity, add_dry_model_entities
 
 SENSOR_FIELDS: Final = {
     "relHumidity": "humidity",
@@ -40,18 +39,15 @@ async def async_setup_entry(
     )
 
 
-class BoschDryMeasurement(CoordinatorEntity[DryCoordinator], SensorEntity):
+class BoschDryMeasurement(DryEntity, SensorEntity):
     """Humidity or room-temperature reading from a supported dry model."""
 
-    _attr_has_entity_name = True
     _attr_state_class = SensorStateClass.MEASUREMENT
 
     def __init__(self, coordinator: DryCoordinator, field: str, key: str) -> None:
         """Create a humidity or room-temperature sensor."""
-        super().__init__(coordinator)
+        super().__init__(coordinator, f"dry-{key}")
         self._field = field
-        self._attr_unique_id = f"{coordinator.serial}-dry-{key}"
-        self._attr_device_info = coordinator.device_info
         if key == "humidity":
             self._attr_translation_key = key
             self._attr_device_class = SensorDeviceClass.HUMIDITY
@@ -60,13 +56,6 @@ class BoschDryMeasurement(CoordinatorEntity[DryCoordinator], SensorEntity):
             self._attr_translation_key = "room_temperature"
             self._attr_device_class = SensorDeviceClass.TEMPERATURE
             self._attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
-
-    @property
-    def available(self) -> bool:
-        """Mark stale measurements unavailable while the device is offline."""
-        return (
-            super().available and self.coordinator.data.info.get("online") is not False
-        )
 
     @property
     def native_value(self) -> float | None:

@@ -17,13 +17,17 @@ aus `custom_components/<domain>`; hier ist die Domain `bosch_dry`.
 │   ├── __init__.py
 │   ├── bacon.py
 │   ├── binary_sensor.py
+│   ├── bosch-dry-card.js
 │   ├── config_flow.py
 │   ├── const.py
 │   ├── coordinator.py
 │   ├── entity.py
 │   ├── humidifier.py
 │   ├── manifest.json
-│   └── sensor.py
+│   ├── mqtt.py
+│   ├── sensor.py
+│   ├── session.py
+│   └── switch.py
 ├── docs/repository-structure.md
 ├── tests/
 ├── .editorconfig
@@ -51,13 +55,17 @@ Integration:
   werden Bosch-Geräte gesucht und ihre Coordinatoren eingerichtet.
 - `config_flow.py` führt durch Anmeldung und erneute Autorisierung des Bosch-
   Kontos.
-- `coordinator.py` verwaltet die gemeinsame MQTT-Verbindung, erneuert Tokens
-  und hält den Zustand jedes Geräts aktuell.
+- `session.py` verwaltet Anmeldung, Tokenwechsel und die gemeinsame Verbindung pro Konto.
+- `mqtt.py` filtert empfangene Geräteinformationen, Messwerte und Fähigkeiten.
+- `coordinator.py` führt Abfragen und MQTT-Updates für jeweils ein Gerät zusammen.
 - `bacon.py` liest die von Bosch gemeldeten Gerätedaten und erkennt unterstützte
   Modellkennungen.
 - `entity.py` registriert Entitäten erst, wenn ein Coordinator ein unterstütztes
   Modell erkannt hat. Die Prüfung wird von allen Plattformen gemeinsam genutzt.
 - `humidifier.py` stellt Ein/Aus, Ziel-Feuchte und Betriebsmodi bereit.
+- `bosch-dry-card.js` kombiniert die native Luftentfeuchterkarte mit den Schaltern
+  und Sensoren des ausgewählten Geräts.
+- `switch.py` schaltet die Kindersicherung und das Display ein und aus.
 - `sensor.py` stellt Luftfeuchtigkeit und Raumtemperatur bereit.
 - `binary_sensor.py` stellt Statuswerte wie vollen Wasserbehälter und
   Abtauvorgang bereit.

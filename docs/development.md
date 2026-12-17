@@ -71,6 +71,12 @@ snyk test --file=requirements_docs.txt --package-manager=pip --severity-threshol
 Keep the token in an environment variable or an approved local secret manager;
 never commit it to the repository.
 
+## Dashboard tests
+
+Run `node --test tests/card.test.mjs` with Node.js 22 or later. These tests use
+simulated Home Assistant and DOM objects. Check rendering and accessibility
+in a live dashboard before release, including a device with unavailable sensors.
+
 ## GitHub Actions and Pages
 
 The validation workflow runs pre-commit, tests, Hassfest, HACS validation,

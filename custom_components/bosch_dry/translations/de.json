@@ -21,13 +21,33 @@
     },
     "abort": {
       "no_bacon_devices": "Keine mit Matter verbundenen Bosch-Geräte gefunden.",
-      "already_configured": "Dieses Konto ist bereits eingerichtet."
+      "already_configured": "Dieses Konto ist bereits eingerichtet.",
+      "wrong_account": "Melde dich mit dem ursprünglich eingerichteten Bosch-Konto an.",
+      "invalid_token": "Die Bosch-Kontokennung fehlt. Starte die Anmeldung erneut.",
+      "reauth_successful": "Das Bosch-Konto wurde erneut autorisiert."
     }
   },
   "entity": {
     "humidifier": {
       "dehumidifier": {
-        "name": "Luftentfeuchter"
+        "name": "Luftentfeuchter",
+        "state_attributes": {
+          "mode": {
+            "state": {
+              "auto": "Auto",
+              "night": "Nacht",
+              "laundry": "Wäschetrocknung"
+            }
+          }
+        }
+      }
+    },
+    "switch": {
+      "display": {
+        "name": "Display"
+      },
+      "child_lock": {
+        "name": "Kindersicherung"
       }
     },
     "sensor": {

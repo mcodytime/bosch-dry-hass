@@ -10,12 +10,15 @@ It creates entities only after a device reports a model identifier matching
 `dry_8000i_v2`. Other Bosch devices do not get entities. Bosch does not expose
 the model in its initial account device list, so setup reads model information
 from Bacon devices before adding entities.
+Home Assistant uses the HomeCom Easy device name when available and falls back
+to Bosch Dry 6000i or Bosch Dry 8000i. A name you set in Home Assistant takes priority.
 
 ## Supported devices and entities
 
 - Bosch 6000i and 8000i dehumidifiers using HomeCom Easy.
 - A native Home Assistant dehumidifier entity for power, target humidity, and
   `auto`, `night`, and `laundry` modes.
+- Separate switches for the child lock and display, with device-confirmed states.
 - Sensors for current relative humidity and room temperature.
 - Status sensors for a full water tank, defrosting, condensate pump, and idle
   state.
@@ -54,6 +57,13 @@ Easy.
 SingleKey ID may allow only one active HomeCom session per account. If Bosch
 HomeCom or another integration is already using that account, use a dedicated
 Bosch account shared with the dehumidifier.
+
+## Dashboard card
+
+After restarting Home Assistant, reload the dashboard, choose **Edit → Add card
+→ Bosch Dry**, and select your dehumidifier. The bundled card combines the
+native humidity dial with Bosch switches, room temperature, and device status.
+See the [card setup guide](docs/getting-started.md#bosch-dry-dashboard-card).
 
 ## Known limitations
 

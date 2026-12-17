@@ -70,6 +70,39 @@ SingleKey ID may allow only one active HomeCom session per account. If Bosch
 HomeCom or another integration is already using the account, use a dedicated
 Bosch account shared with the dehumidifier.
 
+## Bosch Dry dashboard card
+
+The integration registers the card with the Home Assistant frontend. No separate
+frontend package or dashboard resource is needed. After installation or an
+update, restart Home Assistant and reload any open dashboard tabs.
+
+1. Edit your dashboard and choose **Add card**.
+2. Search for **Bosch Dry** and select the card.
+3. Choose the dehumidifier by name and model. The entity ID distinguishes
+   devices with identical names. Save the card.
+
+The [native humidifier card](https://www.home-assistant.io/dashboards/humidifier/)
+uses the Bosch Dry dehumidifier entity for current and target humidity.
+Select Auto, Night or Laundry directly below the dial. Only modes reported by
+the device are shown. The same panel shows the confirmed state of the
+dehumidifier, child lock, and display. The three round buttons below the mode
+selector control power, child lock, and display from left to right. Active buttons
+are blue. The child icon shows a closed or open padlock, and a crossed-out
+monitor indicates that the display is off. A separate card below shows room
+temperature, tank, defrosting, pump, and idle status. Disabled entities are omitted.
+
+The selection is stored by Home Assistant device ID. If you remove a device
+and add it again with a different ID, select it again in the editor. The card
+will never switch to a different device on its own.
+
+For manual dashboard configuration, replace the placeholder with the device ID
+from the end of the Home Assistant device page URL.
+
+```yaml
+type: custom:bosch-dry-card
+device_id: YOUR_HOME_ASSISTANT_DEVICE_ID
+```
+
 ## More help
 
 See [supported devices](supported-devices) for model and entity details. Report

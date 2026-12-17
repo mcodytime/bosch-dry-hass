@@ -22,7 +22,8 @@ class CoordinatorStub:
         self.data = DryState(info=info or {})
         self.device_info = DeviceInfo(identifiers={(DOMAIN, serial)})
         self.session = SimpleNamespace(
-            client=SimpleNamespace(async_set_desired=AsyncMock())
+            async_ensure_connected=AsyncMock(),
+            client=SimpleNamespace(async_set_desired=AsyncMock()),
         )
         self.async_request_refresh = AsyncMock()
         self.last_update_success = True

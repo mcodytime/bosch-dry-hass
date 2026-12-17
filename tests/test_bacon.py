@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import pytest
 
-from custom_components.bosch_dry.bacon import is_dry_model, state_block
+from custom_components.bosch_dry.bacon import (
+    device_serials,
+    is_dry_model,
+    reported_fields,
+    state_block,
+)
 
 
 @pytest.mark.parametrize(
@@ -61,3 +66,33 @@ def test_state_block_returns_only_valid_writable_metadata(
 ) -> None:
     """Read capability metadata safely from Bosch's nested topics payload."""
     assert state_block(metadata) == expected
+
+
+def test_device_serials_only_accept_literal_topic_levels() -> None:
+    """Reject malformed discovery entries without breaking valid devices."""
+    devices = [
+        {"deviceType": "bacon_rac", "deviceId": value}
+        for value in ("DRY-1", "DRY-1", "bad/id", "+", "#", " ", "bad\x00", None)
+    ]
+    assert device_serials([None, {}, *devices]) == {"DRY-1"}
+    assert device_serials(None) == set()
+
+
+def test_shadow_discards_unrelated_fields_and_invalid_values() -> None:
+    """Never retain unrelated account data or replace valid flags with objects."""
+    assert reported_fields(
+        {"powerEnabled": False, "humiditySetpoint": 55},
+        {
+            "powerEnabled": {"unexpected": True},
+            "humiditySetpoint": float("nan"),
+            "customTitle": "  Keller  ",
+            "schedules": ["private"],
+            "opMode": "unsupported",
+            "displayEnabled": True,
+        },
+    ) == {
+        "powerEnabled": False,
+        "humiditySetpoint": 55,
+        "customTitle": "Keller",
+        "displayEnabled": True,
+    }

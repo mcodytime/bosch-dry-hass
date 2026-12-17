@@ -31,6 +31,7 @@ from homecom_alt.const import (
 )
 import voluptuous as vol
 
+from .bacon import account_subject, device_serials
 from .const import CONF_REFRESH_TOKEN, CONF_REGION, CONF_STATE, CONF_TOKEN, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
@@ -111,23 +112,11 @@ class BoschDryConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type: ign
                     )
                     errors["base"] = "unknown"
                 else:
-                    if not any(
-                        device.get("deviceType") == "bacon_rac" for device in devices
-                    ):
+                    if not device_serials(devices):
                         return self.async_abort(reason="no_bacon_devices")
-                    data = {
-                        CONF_USERNAME: self._username,
-                        CONF_TOKEN: access_token,
-                        CONF_REFRESH_TOKEN: refresh_token,
-                        CONF_REGION: BACON_DEFAULT_REGION,
-                    }
-                    if self.source == SOURCE_REAUTH:
-                        return self.async_update_reload_and_abort(
-                            self._get_reauth_entry(), data_updates=data
-                        )
-                    await self.async_set_unique_id(self._username.casefold())
-                    self._abort_if_unique_id_configured()
-                    return self.async_create_entry(title="Bosch Dry", data=data)
+                    return await self._async_finish_authorization(
+                        access_token, refresh_token
+                    )
 
         return self.async_show_form(
             step_id="authorize",
@@ -140,6 +129,35 @@ class BoschDryConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type: ign
             description_placeholders={"login_url": self._login_url},
             errors=errors,
         )
+
+    async def _async_finish_authorization(
+        self, access_token: str, refresh_token: str
+    ) -> ConfigFlowResult:
+        """Bind credentials to the account that Bosch accepted for discovery."""
+        subject = account_subject(access_token)
+        if not subject:
+            return self.async_abort(reason="invalid_token")
+        data = {
+            CONF_USERNAME: self._username,
+            CONF_TOKEN: access_token,
+            CONF_REFRESH_TOKEN: refresh_token,
+            CONF_REGION: BACON_DEFAULT_REGION,
+        }
+        if self.source == SOURCE_REAUTH:
+            entry = self._get_reauth_entry()
+            if subject != account_subject(entry.data.get(CONF_TOKEN)):
+                return self.async_abort(reason="wrong_account")
+            return self.async_update_reload_and_abort(entry, data_updates=data)
+
+        # Keep existing account-name unique IDs compatible across upgrades.
+        await self.async_set_unique_id(self._username.casefold())
+        self._abort_if_unique_id_configured()
+        if any(
+            account_subject(entry.data.get(CONF_TOKEN)) == subject
+            for entry in self._async_current_entries()
+        ):
+            return self.async_abort(reason="already_configured")
+        return self.async_create_entry(title="Bosch Dry", data=data)
 
     def _matches_flow_state(self, state: str) -> bool:
         """Reject authorization responses from a different flow."""
