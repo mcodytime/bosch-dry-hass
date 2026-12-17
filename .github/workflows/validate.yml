@@ -176,3 +176,30 @@ jobs:
       - name: Deploy documentation
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  release:
+    name: Publish labeled changes
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [pre-commit, tests, hassfest, hacs, documentation, snyk]
+    runs-on: ubuntu-latest
+    concurrency:
+      group: bosch-dry-release
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        env:
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: init.defaultObjectFormat
+          GIT_CONFIG_VALUE_0: sha256
+        with:
+          fetch-depth: 0
+      - name: Version, tag and publish Bosch Dry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 scripts/release.py
