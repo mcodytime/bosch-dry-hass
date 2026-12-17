@@ -1,0 +1,107 @@
+"""Test release policy and the Git transaction without contacting GitHub."""
+
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+import pytest
+
+from scripts import release
+
+
+@pytest.mark.parametrize(
+    "label,expected",
+    [
+        ("bugfix", "0.2.10"),
+        ("feature", "0.3.0"),
+        ("breaking-change", "1.0.0"),
+        ("documentation", None),
+        ("dependencies", None),
+    ],
+)
+def test_version(label, expected):
+    assert release.next_version("0.2.9", [label]) == expected
+
+
+def test_conflicting_labels():
+    with pytest.raises(ValueError):
+        release.next_version("0.2.0", ["feature", "bugfix"])
+
+
+def test_release_retry(tmp_path, monkeypatch):
+    """Use a local bare remote and simulate a failed GitHub upload."""
+    git = release.git
+    remote = tmp_path / "remote.git"
+    monkeypatch.chdir(tmp_path)
+    git("init", "--bare", str(remote))
+    git("init", "-b", "main", "source")
+    monkeypatch.chdir(tmp_path / "source")
+    git("remote", "add", "origin", str(remote))
+    git("config", "user.name", "Test")
+    git("config", "user.email", "test@example.org")
+    release.MANIFEST.parent.mkdir(parents=True)
+    release.MANIFEST.write_text('{"version":"0.2.0"}')
+    release.CHANGELOG.write_text("# Changelog\n\n## 0.2.0\n")
+    for path, key in release.VERSIONS.items():
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(f'{key} = "0.2.0"\n')
+    for file in ("LICENSE", "NOTICE"):
+        Path(file).write_text(file)
+    git("add", ".")
+    git("commit", "-m", "Base")
+    git("tag", "v0.2.0")
+    git("commit", "--allow-empty", "-m", "Setup automation")
+    setup = git("rev-parse", "HEAD")
+    git("commit", "--allow-empty", "-m", "New cards")
+    sha = git("rev-parse", "HEAD")
+    git("push", "origin", "main", "--tags")
+    monkeypatch.setenv("GITHUB_SHA", sha)
+    monkeypatch.setenv("GITHUB_REPOSITORY", "test/demo")
+    real = release.run
+    uploads = []
+    latest = "v0.2.0"
+
+    def fake(*args):
+        nonlocal latest
+        if args[0] == "git":
+            return real(*args)
+        if args[1] == "api":
+            commit = args[2].split("/")[-2]
+            label = "documentation" if commit == setup else "feature"
+            return json.dumps(
+                [
+                    {
+                        "merged_at": "today",
+                        "base": {"ref": "main"},
+                        "merge_commit_sha": commit,
+                        "number": 5,
+                        "title": "New cards",
+                        "labels": [{"name": label}],
+                    }
+                ]
+            )
+        if args[2] == "view":
+            return latest
+        assert args[2:4] == ("create", "v0.3.0")
+        with ZipFile(args[-1]) as archive:
+            assert (
+                json.loads(archive.read("bosch_dry/manifest.json"))["version"]
+                == "0.3.0"
+            )
+            assert "bosch_dry/NOTICE" in archive.namelist()
+        uploads.append(Path(args[-2]).read_text())
+        if len(uploads) == 1:
+            raise ConnectionError
+        latest = args[3]
+
+    monkeypatch.setattr(release, "run", fake)
+    with pytest.raises(ConnectionError):
+        release.main()
+    assert git("rev-parse", "origin/main") == git("rev-parse", "v0.3.0")
+    for path, key in release.VERSIONS.items():
+        assert path.read_text().strip() == f'{key} = "0.3.0"'
+    git("checkout", "--detach", sha)
+    release.main()
+    release.main()
+    assert uploads == ["- New cards (#5)\n"] * 2
+    assert git("tag").splitlines() == ["v0.2.0", "v0.3.0"]
