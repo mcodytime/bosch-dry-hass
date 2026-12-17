@@ -1,5 +1,9 @@
 # Bosch Dry changelog
 
+## 0.3.0 (2026-12-17)
+
+- Split Bosch Dry dashboard cards, add a laundry timer and improve device discovery (#5)
+
 ## 0.2.0 (2026-12-17)
 
 ### New features
