@@ -45,3 +45,9 @@ Status sensors
 
 .. automodule:: custom_components.bosch_dry.binary_sensor
    :members:
+
+Child lock
+----------
+
+.. automodule:: custom_components.bosch_dry.switch
+   :members:

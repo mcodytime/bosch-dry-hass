@@ -23,7 +23,8 @@ aus `custom_components/<domain>`; hier ist die Domain `bosch_dry`.
 │   ├── entity.py
 │   ├── humidifier.py
 │   ├── manifest.json
-│   └── sensor.py
+│   ├── sensor.py
+│   └── switch.py
 ├── docs/repository-structure.md
 ├── tests/
 ├── .editorconfig
@@ -58,6 +59,7 @@ Integration:
 - `entity.py` registriert Entitäten erst, wenn ein Coordinator ein unterstütztes
   Modell erkannt hat. Die Prüfung wird von allen Plattformen gemeinsam genutzt.
 - `humidifier.py` stellt Ein/Aus, Ziel-Feuchte und Betriebsmodi bereit.
+- `switch.py` schaltet die Kindersicherung ein und aus.
 - `sensor.py` stellt Luftfeuchtigkeit und Raumtemperatur bereit.
 - `binary_sensor.py` stellt Statuswerte wie vollen Wasserbehälter und
   Abtauvorgang bereit.

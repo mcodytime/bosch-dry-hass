@@ -54,7 +54,9 @@ _CACHED_SENSOR_FIELDS: Final = frozenset(
         "idleState",
     }
 )
-_CACHED_METADATA_FIELDS: Final = frozenset({"humiditySetpoint", "opMode"})
+_CACHED_METADATA_FIELDS: Final = frozenset(
+    {"humiditySetpoint", "opMode", "childLockEnabled"}
+)
 
 
 class BoschDryMqttClient(BaconMqttClient):
@@ -241,13 +243,25 @@ class DryCoordinator(DataUpdateCoordinator[DryState]):
         self.session = session
         self.serial = serial
         self.appliance = HomeComBaconRac(session.client, serial)
-        self.device_info = DeviceInfo(
-            identifiers={(DOMAIN, serial)},
-            manufacturer="Bosch",
-            model="Bosch 6000i/8000i Dehumidifier",
-            serial_number=serial,
-        )
         session.client.register_listener(serial, self._handle_push)
+
+    @property
+    def device_info(self) -> DeviceInfo:
+        """Resolve the model when entities are added, including after late discovery."""
+        model_id = device_model(self.data.info) if self.data else None
+        model = (
+            f"Dry {model_id.split('_')[1]}"
+            if model_id and is_dry_model(self.data.info)
+            else "Dry"
+        )
+        return DeviceInfo(
+            identifiers={(DOMAIN, self.serial)},
+            manufacturer="Bosch",
+            name=f"Bosch {model}",
+            model=model,
+            model_id=model_id,
+            serial_number=self.serial,
+        )
 
     @callback
     def _handle_push(self, payload: dict[str, Any]) -> None:
@@ -356,7 +370,7 @@ def _safe_sensor(payload: object) -> dict[str, Any] | None:
 
 
 def _safe_metadata(payload: object) -> dict[str, Any] | None:
-    """Keep only humidity and operating-mode capabilities used by entities."""
+    """Keep only control capabilities used by entities."""
     if not isinstance(payload, Mapping):
         return None
     shadows = payload.get("shadows")

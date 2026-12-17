@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
 from typing import Any
 
 from homeassistant.components.humidifier import (
@@ -14,15 +13,12 @@ from homeassistant.components.humidifier import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
-from homecom_alt import ApiError
 
-from .bacon import state_block
 from .const import DRY_MODES
 from .coordinator import DryCoordinator
-from .entity import add_dry_model_entities
+from .entity import DryControl, add_dry_model_entities
 
 PARALLEL_UPDATES = 1
 
@@ -38,36 +34,16 @@ async def async_setup_entry(
     )
 
 
-class BoschDryHumidifier(CoordinatorEntity[DryCoordinator], HumidifierEntity):
+class BoschDryHumidifier(DryControl, HumidifierEntity):
     """Bosch 6000i/8000i dehumidifier controls."""
 
-    _attr_has_entity_name = True
     _attr_translation_key = "dehumidifier"
     _attr_device_class = HumidifierDeviceClass.DEHUMIDIFIER
     _attr_supported_features = HumidifierEntityFeature.MODES
-    _attr_should_poll = False
 
     def __init__(self, coordinator: DryCoordinator) -> None:
         """Create the native Home Assistant humidifier entity."""
-        super().__init__(coordinator)
-        self._attr_unique_id = f"{coordinator.serial}-dehumidifier"
-        self._attr_device_info = coordinator.device_info
-
-    @property
-    def available(self) -> bool:
-        """Mark the entity unavailable while Bosch reports the device offline."""
-        data = self.coordinator.data
-        return super().available and data.info.get("online") is not False
-
-    @property
-    def _reported(self) -> dict[str, Any]:
-        """Return the latest reported device state."""
-        return self.coordinator.data.reported
-
-    @property
-    def _metadata(self) -> dict[str, Any]:
-        """Return writable capability metadata for the device."""
-        return state_block(self.coordinator.data.metadata)
+        super().__init__(coordinator, "dehumidifier")
 
     @property
     def is_on(self) -> bool | None:
@@ -144,29 +120,6 @@ class BoschDryHumidifier(CoordinatorEntity[DryCoordinator], HumidifierEntity):
         ):
             return HumidifierAction.IDLE
         return HumidifierAction.DRYING if sensor.get("idleState") is False else None
-
-    async def _async_set(self, payload: Mapping[str, Any]) -> None:
-        """Send desired shadow values and wait for a fresh reported state."""
-        for field in payload:
-            capability = self._metadata.get(field)
-            setting_humidity_after_laundry = (
-                field == "humiditySetpoint" and payload.get("opMode") == "auto"
-            )
-            if (
-                isinstance(capability, dict)
-                and capability.get("ro") is True
-                and not setting_humidity_after_laundry
-            ):
-                raise ServiceValidationError(
-                    f"{field} is read-only in the current mode"
-                )
-        try:
-            await self.coordinator.session.client.async_set_desired(
-                self.coordinator.serial, dict(payload)
-            )
-            await self.coordinator.async_request_refresh()
-        except ApiError as err:
-            raise HomeAssistantError("Could not send the Bosch command") from err
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn the dehumidifier on."""

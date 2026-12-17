@@ -6,7 +6,12 @@ from typing import Final
 from homeassistant.const import Platform
 
 DOMAIN: Final = "bosch_dry"
-PLATFORMS: Final = [Platform.HUMIDIFIER, Platform.SENSOR, Platform.BINARY_SENSOR]
+PLATFORMS: Final = [
+    Platform.HUMIDIFIER,
+    Platform.SENSOR,
+    Platform.BINARY_SENSOR,
+    Platform.SWITCH,
+]
 UPDATE_INTERVAL: Final = timedelta(minutes=5)
 
 CONF_USERNAME: Final = "username"

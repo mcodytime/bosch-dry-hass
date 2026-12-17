@@ -85,6 +85,7 @@ async def test_setup_creates_coordinators_only_for_bacon_devices(
         "humidifier",
         "sensor",
         "binary_sensor",
+        "switch",
     ]
     session.async_start.assert_awaited_once()
     session.async_stop.assert_not_awaited()

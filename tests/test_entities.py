@@ -10,8 +10,10 @@ import pytest
 from homeassistant.components.binary_sensor import BinarySensorEntity
 from homeassistant.components.humidifier import HumidifierEntity
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
+from homeassistant.components.switch import SwitchEntity
+from homeassistant.exceptions import ServiceValidationError
 
-from custom_components.bosch_dry import binary_sensor, humidifier, sensor
+from custom_components.bosch_dry import binary_sensor, humidifier, sensor, switch
 from custom_components.bosch_dry.coordinator import DryState
 
 from .conftest import ConfigEntryStub, CoordinatorStub, dry_info
@@ -19,6 +21,7 @@ from .conftest import ConfigEntryStub, CoordinatorStub, dry_info
 PLATFORM_CASES: list[tuple[Callable[..., Awaitable[None]], int, type[Any]]] = [
     (humidifier.async_setup_entry, 1, HumidifierEntity),
     (sensor.async_setup_entry, 2, SensorEntity),
+    (switch.async_setup_entry, 1, SwitchEntity),
     (binary_sensor.async_setup_entry, 4, BinarySensorEntity),
 ]
 
@@ -121,3 +124,35 @@ def test_binary_status_entity_reads_boolean_state() -> None:
     )
 
     assert entity.is_on is True
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_child_lock_command(enabled: bool) -> None:
+    """Only show confirmed changes and send a single boolean field."""
+    coordinator = CoordinatorStub("DRY-DEVICE", dry_info("dry_6000i"))
+    entity = switch.BoschDryChildLock(coordinator)
+    assert entity.is_on is None
+    coordinator.data.reported["childLockEnabled"] = not enabled
+    command = entity.async_turn_on if enabled else entity.async_turn_off
+    await command()
+    coordinator.session.client.async_set_desired.assert_awaited_once_with(
+        "DRY-DEVICE", {"childLockEnabled": enabled}
+    )
+    coordinator.async_request_refresh.assert_awaited_once()
+    assert entity.is_on is not enabled
+    coordinator.data.reported["childLockEnabled"] = enabled
+    assert entity.is_on is enabled
+
+
+async def test_child_lock_read_only() -> None:
+    """Honor device restrictions on the child lock."""
+    coordinator = CoordinatorStub("DRY-DEVICE", dry_info("dry_8000i"))
+    coordinator.data.metadata = {
+        "shadows": {"state": {"childLockEnabled": {"ro": True}}}
+    }
+    entity = switch.BoschDryChildLock(coordinator)
+    with pytest.raises(ServiceValidationError):
+        await entity.async_turn_on()
+    coordinator.session.client.async_set_desired.assert_not_awaited()
+    coordinator.data.info["online"] = False
+    assert not entity.available

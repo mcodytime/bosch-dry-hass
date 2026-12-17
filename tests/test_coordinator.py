@@ -132,3 +132,19 @@ async def test_pushes_for_known_non_dry_devices_are_ignored(
     coordinator._handle_push({"reported": {"powerEnabled": False}})
 
     assert coordinator.data.reported == {"powerEnabled": True}
+
+
+async def test_device_info_after_model_discovery(hass: HomeAssistant) -> None:
+    """Use the identified series and retain the complete variant identifier."""
+    coordinator, appliance, _session = make_coordinator(hass)
+    for identifier, model in (
+        ("dry_6000i", "Dry 6000i"),
+        ("dry_8000i_v2", "Dry 8000i"),
+    ):
+        appliance.info = {"appliance": {"type": identifier}}
+        coordinator._handle_push({})
+        info = coordinator.device_info
+        assert info.name == f"Bosch {model}"
+        assert info.model == model
+        assert info.model_id == identifier
+        assert info.identifiers == {(DOMAIN, "TEST-DEVICE")}

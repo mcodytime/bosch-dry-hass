@@ -30,6 +30,11 @@
         "name": "Luftentfeuchter"
       }
     },
+    "switch": {
+      "child_lock": {
+        "name": "Kindersicherung"
+      }
+    },
     "sensor": {
       "humidity": {
         "name": "Luftfeuchtigkeit"

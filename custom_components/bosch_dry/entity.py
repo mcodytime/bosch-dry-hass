@@ -1,14 +1,17 @@
 """Helpers for creating entities after device discovery."""
 
-from collections.abc import Callable
-from typing import TypeVar
+from collections.abc import Callable, Mapping
+from typing import Any, TypeVar
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import callback
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homecom_alt import ApiError
 
-from .bacon import device_model, is_dry_model
+from .bacon import device_model, is_dry_model, state_block
 from .coordinator import DryCoordinator
 
 EntityT = TypeVar("EntityT", bound=Entity)
@@ -69,3 +72,55 @@ def _add_entities_if_model_known(
         if entities:
             async_add_entities(entities)
     return True
+
+
+class DryControl(CoordinatorEntity[DryCoordinator]):
+    """Share reported state and validated commands across device controls."""
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+
+    def __init__(self, coordinator: DryCoordinator, key: str) -> None:
+        """Associate this control with its device."""
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{coordinator.serial}-{key}"
+        self._attr_device_info = coordinator.device_info
+
+    @property
+    def available(self) -> bool:
+        """Mark the entity unavailable while Bosch reports the device offline."""
+        data = self.coordinator.data
+        return super().available and data.info.get("online") is not False
+
+    @property
+    def _reported(self) -> dict[str, Any]:
+        """Return the latest reported device state."""
+        return self.coordinator.data.reported
+
+    @property
+    def _metadata(self) -> dict[str, Any]:
+        """Return writable capability metadata for the device."""
+        return state_block(self.coordinator.data.metadata)
+
+    async def _async_set(self, payload: Mapping[str, Any]) -> None:
+        """Send desired shadow values and wait for a fresh reported state."""
+        for field in payload:
+            capability = self._metadata.get(field)
+            setting_humidity_after_laundry = (
+                field == "humiditySetpoint" and payload.get("opMode") == "auto"
+            )
+            if (
+                isinstance(capability, dict)
+                and capability.get("ro") is True
+                and not setting_humidity_after_laundry
+            ):
+                raise ServiceValidationError(
+                    f"{field} is read-only in the current mode"
+                )
+        try:
+            await self.coordinator.session.client.async_set_desired(
+                self.coordinator.serial, dict(payload)
+            )
+            await self.coordinator.async_request_refresh()
+        except ApiError as err:
+            raise HomeAssistantError("Could not send the Bosch command") from err
