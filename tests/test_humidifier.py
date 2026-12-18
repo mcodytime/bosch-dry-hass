@@ -111,33 +111,35 @@ def test_device_offline_makes_entity_unavailable(coordinator: CoordinatorStub) -
     assert BoschDryHumidifier(coordinator).available is False
 
 
-async def test_set_humidity_sends_value_and_refreshes_state(
-    coordinator: CoordinatorStub,
+@pytest.mark.parametrize(
+    "mode,desired",
+    [
+        ("auto", {"humiditySetpoint": 50}),
+        ("laundry", {"humiditySetpoint": 50, "opMode": "auto"}),
+    ],
+)
+async def test_set_humidity(
+    coordinator: CoordinatorStub, mode: str, desired: dict
 ) -> None:
-    """Send the target humidity and ask the coordinator for updated state."""
-    entity = BoschDryHumidifier(coordinator)
-
-    await entity.async_set_humidity(50)
-
+    """Switch out of laundry mode in the same write as the new humidity target."""
+    coordinator.data.reported["opMode"] = mode
+    coordinator.data.metadata["shadows"]["state"]["humiditySetpoint"]["ro"] = (
+        mode == "laundry"
+    )
+    await BoschDryHumidifier(coordinator).async_set_humidity(50)
     coordinator.session.client.async_set_desired.assert_awaited_once_with(
-        coordinator.serial, {"humiditySetpoint": 50}
+        coordinator.serial, desired
     )
     coordinator.async_request_refresh.assert_awaited_once()
 
 
-async def test_setting_humidity_in_laundry_switches_to_auto(
-    coordinator: CoordinatorStub,
-) -> None:
-    """Change to auto mode before sending a humidity target in laundry mode."""
+async def test_laundry_without_auto_mode(coordinator: CoordinatorStub) -> None:
+    """Never send an unsupported mode to change the target humidity."""
     coordinator.data.reported["opMode"] = "laundry"
-    coordinator.data.metadata["shadows"]["state"]["humiditySetpoint"]["ro"] = True
-    entity = BoschDryHumidifier(coordinator)
-
-    await entity.async_set_humidity(50)
-
-    coordinator.session.client.async_set_desired.assert_awaited_once_with(
-        coordinator.serial, {"humiditySetpoint": 50, "opMode": "auto"}
-    )
+    coordinator.data.metadata["shadows"]["state"]["opMode"]["enum"] = ["laundry"]
+    with pytest.raises(ServiceValidationError, match="laundry"):
+        await BoschDryHumidifier(coordinator).async_set_humidity(50)
+    coordinator.session.client.async_set_desired.assert_not_awaited()
 
 
 @pytest.mark.parametrize(

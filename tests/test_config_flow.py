@@ -120,13 +120,17 @@ async def test_authorization_aborts_without_bacon_devices(
     assert result["reason"] == "no_bacon_devices"
 
 
-async def test_authorization_rejects_state_from_another_flow(
-    hass: HomeAssistant, create_client: AsyncMock
+@pytest.mark.parametrize(
+    "code,state", [("valid", "wrong-state"), ("  ", None), ("ä", None)]
+)
+async def test_invalid_authorization_input(
+    hass: HomeAssistant, create_client: AsyncMock, code: str, state: str | None
 ) -> None:
-    """Reject a code response before contacting Bosch if its state is wrong."""
+    """Reject invalid codes and mismatched state before contacting Bosch."""
     form = await start_login(hass)
     result = await hass.config_entries.flow.async_configure(
-        form["flow_id"], {CONF_CODE: "one-time-code", CONF_STATE: "wrong-state"}
+        form["flow_id"],
+        {CONF_CODE: code, CONF_STATE: state or login_params(form)["state"][0]},
     )
     assert result["type"] is FlowResultType.FORM
     assert result["errors"]["base"] == "invalid_auth"
@@ -148,6 +152,37 @@ async def test_authorization_rejects_incomplete_token_response(
     assert result["type"] is FlowResultType.FORM
     assert result["errors"]["base"] == "invalid_auth"
     discover.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "error,expected",
+    [
+        (AttributeError(name="json", obj=None), "invalid_auth"),
+        (AttributeError("private-response", name="unexpected"), "unknown"),
+    ],
+)
+async def test_exchange_errors(
+    hass: HomeAssistant,
+    create_client: AsyncMock,
+    discover: AsyncMock,
+    caplog: pytest.LogCaptureFixture,
+    error: AttributeError,
+    expected: str,
+) -> None:
+    """Distinguish a rejected OAuth response from a client bug without logging secrets."""
+    create_client.return_value.validate_auth.side_effect = error
+    result = await authorize(hass, await start_login(hass), "private-code")
+    assert result["errors"] == {"base": expected}
+    discover.assert_not_awaited()
+    assert "private-response" not in caplog.text
+    assert "private-code" not in caplog.text
+
+
+async def test_missing_account_identity(hass: HomeAssistant) -> None:
+    """Reject the fixture's opaque token even if discovery succeeds."""
+    result = await authorize(hass, await start_login(hass))
+    assert result["reason"] == "invalid_token"
+    assert not hass.config_entries.async_entries(DOMAIN)
 
 
 async def test_discovery_failure_allows_retry(
