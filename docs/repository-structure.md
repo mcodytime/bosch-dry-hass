@@ -109,8 +109,7 @@ Python-Paket; `conftest.py` stellt gemeinsame Testobjekte und Fixtures bereit.
   Workflow-Actions, Pre-Commit-Hooks und Python-Abhängigkeiten auf Updates.
 - `.pre-commit-config.yaml` listet die lokalen Hooks für Syntax, Dateien,
   Formatierung, Linting und Typprüfung auf.
-- `pyproject.toml` konfiguriert die Python-Version, Black, Ruff, mypy,
-  interrogate und pytest.
+- `pyproject.toml` konfiguriert die Python-Version, Ruff, mypy und pytest.
 - `requirements_dev.txt` und `requirements_test.txt` listen Werkzeuge und
   Testabhängigkeiten für die lokale Entwicklung auf.
 - `.editorconfig` vereinheitlicht Editor-Einstellungen; `.gitignore` schließt

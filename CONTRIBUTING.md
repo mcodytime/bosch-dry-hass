@@ -26,11 +26,11 @@ and pull requests.
 ## Code conventions
 
 - Write a nonempty English docstring for each Python module, class, function
-  and method, including tests, private helpers and nested callbacks. The
-  `interrogate` hook requires 100% docstring coverage.
+  and method, including tests, private helpers and nested callbacks. Ruff checks
+  public definitions for missing docstrings and flags empty docstrings.
 - Add type hints to functions and public interfaces.
 - Keep functions focused and prefer standard library features.
-- Format with Black, lint with Ruff, and keep mypy clean.
+- Format and lint with Ruff, and keep mypy clean.
 - Put translated user-facing text in `translations/`.
 - Add or update tests when behavior changes.
 

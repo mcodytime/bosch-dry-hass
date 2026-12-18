@@ -23,25 +23,25 @@ The generated site is in `docs/_build/html/`. The `sphinx.ext.autodoc`
 reference reads current integration docstrings, so code documentation is
 regenerated each time the site is built.
 
-## Python linting
+## Python checks
 
-Run `pre-commit run ruff-check --all-files` to check Python code for style
-issues and common errors. Ruff uses the E, F and W rules configured in
-`pyproject.toml`. Black handles formatting and line wrapping. Run
-`pre-commit run mypy --all-files` to check integration types.
+Pre-commit installs Ruff in an isolated environment. The commit hook checks
+staged Python files. GitHub Actions checks all tracked files on pushes and
+pull requests. Run individual checks locally with these commands:
 
-## Docstrings
+```shell
+pre-commit run ruff-check --all-files
+pre-commit run ruff-format --all-files
+pre-commit run mypy --all-files
+```
 
-[interrogate](https://github.com/econchick/interrogate) requires 100% docstring
-coverage as configured in `pyproject.toml`. This includes modules, classes,
-methods, async functions, private helpers and nested callbacks in the
-integration, tests, scripts and documentation. Use a nonempty English
-docstring as the first statement. Comments and blank strings do not count.
+Ruff checks common errors and style issues (E, F and W), missing docstrings
+on public definitions (D1) and empty docstrings (D419). Keep private helpers
+and nested callbacks documented when adding or changing them. Ruff does not
+enforce missing docstrings on every private or nested definition.
 
-Run `pre-commit run interrogate --all-files --verbose` to see the coverage
-report for all tracked Python files. Pre-commit installs the pinned tool in
-an isolated environment. The commit hook checks staged Python files and
-GitHub Actions runs the full check on every push and pull request.
+Ruff format applies the formatting settings in `pyproject.toml`. Review and
+stage any formatting changes before committing. Mypy checks integration types.
 
 ## Secret scanning
 

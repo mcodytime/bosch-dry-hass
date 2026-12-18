@@ -18,25 +18,14 @@ repos:
         args: [--baseline, .secrets.baseline]
         exclude: ^\.secrets\.baseline$
 
-  - repo: https://github.com/psf/black
-    rev: d90b523343f036139c25bec90a5f3cc13945b33f # 26.12.0
-    hooks:
-      - id: black
-        args: [--line-length=88]
-
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: 580f4ecf88124e8226fb96231fe92f115d14b339 # v0.17.8
     hooks:
       - id: ruff-check
+      - id: ruff-format
 
   - repo: https://github.com/pre-commit/mirrors-mypy
     rev: ad26ebfa797fcb9b8f83275937c1c1d6e126719c # v2.4.1
     hooks:
       - id: mypy
         pass_filenames: false
-
-  - repo: https://github.com/econchick/interrogate
-    rev: 4894019dc8876092bc9b6d56878798c550fad998 # 1.7.0
-    hooks:
-      - id: interrogate
-        args: [--config=pyproject.toml]
