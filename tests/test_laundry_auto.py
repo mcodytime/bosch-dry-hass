@@ -212,3 +212,25 @@ async def test_cancel_during_power_confirmation(
     device.session.client.async_set_desired.assert_awaited_once_with(
         "DRY", {"powerEnabled": True}
     )
+
+
+async def test_local_preference_during_outage(
+    preference: LaundryAutoSwitch, device: CoordinatorStub, clock: Mock
+) -> None:
+    """Keep local settings available without replaying an expired timer on recovery."""
+    await preference.async_turn_on()
+    resume = clock.schedule.call_args.args[2]
+    device.data.connected = False
+    device.notify()
+    assert preference.available and preference.is_on
+    assert not preference.device_available
+    await preference.async_turn_off()
+    assert preference.is_on is False
+    await preference.async_turn_on()
+    clock.return_value = 1103
+    device.data.connected = True
+    device.notify()
+    await resume(None)
+    device.session.client.async_set_desired.assert_not_awaited()
+    device.session.async_ensure_connected.assert_not_awaited()
+    clock.schedule.assert_called_once()

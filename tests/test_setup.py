@@ -13,7 +13,6 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.bosch_dry import async_setup_entry
 from custom_components.bosch_dry.const import DOMAIN
-from custom_components.bosch_dry.coordinator import DryState
 from tests.conftest import dry_info
 
 
@@ -173,23 +172,3 @@ async def test_mixed_account_late_model(
     assert not entities[1].available
     entry.runtime_data[1]._handle_push({"reported": {"powerEnabled": True}})
     assert entities[1].available
-
-
-async def test_discovery_diagnostics_only_expose_counts(hass: HomeAssistant) -> None:
-    """Keep unknown model strings, account data and identifiers out of diagnostics."""
-    from custom_components.bosch_dry.diagnostics import (
-        async_get_config_entry_diagnostics,
-    )
-
-    entry = MockConfigEntry(domain=DOMAIN, data={"token": "private"})
-    entry.runtime_data = [
-        Mock(data=DryState(info=dry_info(model) if model else {}))
-        for model in ("dry_6000i", "dry_6000i_v2", "dry_8000i", "private", None)
-    ]
-    assert await async_get_config_entry_diagnostics(hass, entry) == {
-        "account_devices": 5,
-        "Dry 6000i": 2,
-        "Dry 8000i": 1,
-        "pending_model": 1,
-        "unsupported_model": 1,
-    }

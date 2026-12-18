@@ -90,6 +90,11 @@ class DryEntity(CoordinatorEntity[DryCoordinator]):
     @property
     def available(self) -> bool:
         """Mark the entity unavailable while Bosch reports the device offline."""
+        return self.device_available
+
+    @property
+    def device_available(self) -> bool:
+        """Check Bosch connectivity independently of any local entity preference."""
         data = self.coordinator.data
         return (
             super().available
@@ -118,7 +123,7 @@ class DryControl(DryEntity):
         still_requested: Callable[[], bool] | None = None,
     ) -> None:
         """Send desired shadow values and wait for a fresh reported state."""
-        if not self.available or not is_dry_model(self.coordinator.data.info):
+        if not self.device_available or not is_dry_model(self.coordinator.data.info):
             raise HomeAssistantError("Bosch device is unavailable")
         metadata = self._metadata
         for field in payload:
@@ -138,6 +143,8 @@ class DryControl(DryEntity):
             await self.coordinator.session.async_ensure_connected()
             if still_requested is not None and not still_requested():
                 return
+            if not self.device_available:
+                raise HomeAssistantError("Bosch device went offline")
             await self.coordinator.session.client.async_set_desired(
                 self.coordinator.serial, dict(payload)
             )
