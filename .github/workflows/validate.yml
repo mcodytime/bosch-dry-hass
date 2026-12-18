@@ -48,6 +48,11 @@ jobs:
         run: pytest --strict-config --strict-markers
       - name: Test dashboard card
         run: node --test tests/card.test.mjs
+      - name: Test release workflow independently of Home Assistant
+        run: |
+          python -m venv "$RUNNER_TEMP/release-tests"
+          "$RUNNER_TEMP/release-tests/bin/python" -m pip install -r requirements_release_tests.txt
+          "$RUNNER_TEMP/release-tests/bin/python" -m pytest release_tests
       - name: Check release configuration without publishing
         shell: bash
         run: |
@@ -125,7 +130,8 @@ jobs:
             echo "available=true" >> "$GITHUB_OUTPUT"
           else
             echo "available=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Snyk dependency scanning is skipped. Add the SNYK_TOKEN repository secret to enable it."
+            echo "::warning::Snyk skipped. Configure SNYK_TOKEN for Actions and Dependabot."
+            echo "Snyk did not run because SNYK_TOKEN was unavailable." >> "$GITHUB_STEP_SUMMARY"
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: ${{ steps.snyk-configuration.outputs.available == 'true' }}
@@ -147,9 +153,11 @@ jobs:
         if: ${{ steps.snyk-configuration.outputs.available == 'true' }}
         run: |
           python -m pip install -r requirements_dev.txt -r requirements_test.txt -r requirements_docs.txt
-          # Home Assistant pins a different httpx2 version from the release tools.
-          python -m venv "$RUNNER_TEMP/bump"
-          "$RUNNER_TEMP/bump/bin/python" -m pip install -r requirements_release.txt
+          # Home Assistant pins older versions of httpx2 and PyYAML.
+          for suite in release release_tests; do
+            python -m venv "$RUNNER_TEMP/$suite"
+            "$RUNNER_TEMP/$suite/bin/python" -m pip install -r "requirements_$suite.txt"
+          done
       - name: Gate development, documentation and release dependencies
         if: ${{ steps.snyk-configuration.outputs.available == 'true' }}
         env:
@@ -158,8 +166,10 @@ jobs:
           for requirements_file in requirements_dev.txt requirements_docs.txt; do
             snyk test --file="$requirements_file" --package-manager=pip --severity-threshold=high
           done
-          snyk test --file=requirements_release.txt --package-manager=pip --severity-threshold=high \
-            --command="$RUNNER_TEMP/bump/bin/python"
+          for suite in release release_tests; do
+            snyk test --file="requirements_$suite.txt" --package-manager=pip --severity-threshold=high \
+              --command="$RUNNER_TEMP/$suite/bin/python"
+          done
       - name: Report test-environment vulnerabilities
         if: ${{ steps.snyk-configuration.outputs.available == 'true' }}
         env:

@@ -9,6 +9,8 @@ python3.14 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements_dev.txt -r requirements_test.txt -r requirements_docs.txt
 pre-commit install
+python -m venv .venv-release-tests
+.venv-release-tests/bin/python -m pip install -r requirements_release_tests.txt
 ```
 
 Run the same core checks used by the pipeline:
@@ -16,8 +18,13 @@ Run the same core checks used by the pipeline:
 ```shell
 pre-commit run --all-files
 pytest --strict-config --strict-markers
+.venv-release-tests/bin/python -m pytest release_tests
 sphinx-build -b html -W --keep-going docs docs/_build/html
 ```
+
+The release tests use Bash, Git and jq. Run them in their own environment so
+they can use a newer PyYAML than Home Assistant permits. The integration tests
+and Sphinx both import Home Assistant and use its pinned dependencies.
 
 The generated site is in `docs/_build/html/`. The `sphinx.ext.autodoc`
 reference reads current integration docstrings, so code documentation is
@@ -62,23 +69,20 @@ it at the service that issued it.
 
 ## Snyk dependency scanning
 
-The GitHub Actions pipeline scans release tools in a separate virtual environment
+The GitHub Actions pipeline scans release tools and release tests in separate environments
 so Home Assistant's dependency pins cannot affect the release scan. High and
 critical findings in development, documentation or release dependencies fail
 the workflow. The test-environment scan is
 report-only because `pytest-homeassistant` installs Home Assistant and its
 host dependencies, which are not shipped with this integration. Findings
 remain visible in the Actions log so they can be revisited when the upstream
-test environment is updated. The repository's Actions secret `SNYK_TOKEN` is
-available to the workflow.
+test environment is updated.
 
-If you set up a fork or replace the token, obtain an API token from Snyk and
-add it under **Settings → Secrets and variables → Actions** as `SNYK_TOKEN`.
-Store the value in GitHub's secret store, not in the repository.
-
-The workflow emits a warning and skips Snyk when that secret is absent. GitHub
-does not pass repository secrets to workflows triggered by pull requests from
-forks, so Snyk is skipped for those runs as well.
+Configure `SNYK_TOKEN` in both **Settings → Secrets and variables → Actions**
+and **Settings → Secrets and variables → Dependabot**. Use a dedicated,
+least-privilege Snyk token for Dependabot. A missing secret skips the scan
+and adds a warning to the workflow summary. Check the summary on fork and
+Dependabot PRs before relying on the result.
 
 To run a scan locally, install the [Snyk CLI](https://docs.snyk.io/developer-tools/snyk-cli)
 and authenticate it. From the development environment, run:
@@ -87,6 +91,8 @@ and authenticate it. From the development environment, run:
 snyk test --file=requirements_dev.txt --package-manager=pip --severity-threshold=high
 snyk test --file=requirements_test.txt --package-manager=pip --severity-threshold=high
 snyk test --file=requirements_docs.txt --package-manager=pip --severity-threshold=high
+
+snyk test --file=requirements_release_tests.txt --package-manager=pip --severity-threshold=high --command=.venv-release-tests/bin/python
 
 python -m venv .venv-release
 .venv-release/bin/python -m pip install -r requirements_release.txt

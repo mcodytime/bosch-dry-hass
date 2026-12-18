@@ -33,5 +33,5 @@ updates:
         patterns: ["sphinx", "myst-parser", "furo"]
         update-types: [minor, patch]
       test-tools:
-        patterns: ["pytest", "pytest-homeassistant"]
+        patterns: ["pytest", "pytest-homeassistant", "pyyaml"]
         update-types: [minor, patch]

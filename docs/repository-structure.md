@@ -34,6 +34,7 @@ aus `custom_components/<domain>`; hier ist die Domain `bosch_dry`.
 │   ├── session.py
 │   └── switch.py
 ├── docs/repository-structure.md
+├── release_tests/
 ├── tests/
 ├── .editorconfig
 ├── .gitignore
@@ -45,7 +46,9 @@ aus `custom_components/<domain>`; hier ist die Domain `bosch_dry`.
 ├── pyproject.toml
 ├── README.md
 ├── requirements_dev.txt
+├── requirements_docs.txt
 ├── requirements_release.txt
+├── requirements_release_tests.txt
 └── requirements_test.txt
 ```
 
@@ -102,8 +105,11 @@ Python-Paket; `conftest.py` stellt gemeinsame Testobjekte und Fixtures bereit.
 - `test_bacon.py`: Erkennung unterstützter Modelle und Auslesen von Metadaten.
 - `test_entities.py`: Entitätserstellung, Sensorwerte und Ausschluss anderer
   Modelle.
-- `test_release.py` prüft die Versionsangaben und Lizenzdateien.
 - `test_humidifier.py`: Zustände, Betriebsmodi und Prüfung von Steuerbefehlen.
+
+`release_tests/test_release.py` prüft Versionen, Lizenzdateien, Release-Labels
+und die Wiederaufnahme nach einem fehlgeschlagenen Upload. Die Tests laufen
+mit `requirements_release_tests.txt` unabhängig von Home Assistants PyYAML-Version.
 
 ## Entwicklung und Veröffentlichung
 
