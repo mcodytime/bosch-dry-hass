@@ -43,10 +43,10 @@ credentials, access tokens, or private account data.
 
 Choose one label before merging a pull request into `main`.
 
-| Label | Example from 0.2.0 |
+| Label | Example from 0.3.0 |
 | --- | --- |
-| `bugfix` | 0.2.1 |
-| `feature` | 0.3.0 |
+| `bugfix` | 0.3.1 |
+| `feature` | 0.4.0 |
 | `breaking-change` | 1.0.0 |
 | `documentation` or no release label | No version change |
 
@@ -54,14 +54,23 @@ Use a descriptive PR title suitable for public release notes. Conflicting
 release labels stop publication. Correct the labels and rerun the failed job.
 Keep version numbers unchanged in feature PRs.
 
-After validation, the release job checks merged PRs since the last version
-tag. If merges overlap, the newest validated main commit includes pending
-changes using the largest requested bump. Direct pushes carry no release
-label. The workflow updates the manifest, project metadata, Sphinx version
-and changelog, then pushes the version commit and tag atomically. It publishes
-a GitHub release with `bosch_dry.zip`, including the license and notice.
+After validation, [Release Drafter](https://github.com/release-drafter/release-drafter)
+runs in dry-run mode. The rules in `.github/release-drafter.yml` select merged
+PRs since the last published tag. The highest applicable version bump wins.
+Direct commits and documentation-only PRs do not trigger a release.
 
-The release job requires the repository's Actions token to be able to push to
-`main` and create version tags. No personal token is required. If the upload
-fails after the push, rerun the original failed job to publish the existing
-tag. Check for an incomplete GitHub draft before retrying an interrupted upload.
+[Bump My Version](https://github.com/callowayproject/bump-my-version) updates
+the project version in `pyproject.toml` and the configured manifest and Sphinx
+files. To preview a minor bump in a clean checkout, install
+`requirements_release.txt` in a virtual environment and run
+`bump-my-version bump minor --dry-run --verbose`.
+
+The workflow prepends the release notes to `CHANGELOG.md` and pushes the
+version commit and tag atomically. GitHub CLI publishes the draft only after
+uploading `bosch_dry.zip`, built with Git Archive from the tag. The archive
+includes the integration directory, license and notice.
+
+The Actions token needs permission to push to `main` and create version tags
+and releases. If the upload fails after the push, rerun the original failed
+job. It reuses the existing tag and replaces any incomplete archive in the
+draft. A published version is left unchanged.

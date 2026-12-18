@@ -48,6 +48,16 @@ jobs:
         run: pytest --strict-config --strict-markers
       - name: Test dashboard card
         run: node --test tests/card.test.mjs
+      - name: Check release configuration without publishing
+        shell: bash
+        run: |
+          python -m venv "$RUNNER_TEMP/bump"
+          "$RUNNER_TEMP/bump/bin/pip" install --disable-pip-version-check -r requirements_release.txt
+          "$RUNNER_TEMP/bump/bin/bump-my-version" bump patch --dry-run
+          git archive --format=zip -o "$RUNNER_TEMP/bosch_dry.zip" HEAD:custom_components bosch_dry
+          for file in LICENSE NOTICE; do
+            unzip -p "$RUNNER_TEMP/bosch_dry.zip" "bosch_dry/$file" | cmp - "$file"
+          done
 
   hassfest:
     name: Hassfest
@@ -135,13 +145,13 @@ jobs:
           snyk-version: v1.1309.1
       - name: Install Python dependencies for Snyk
         if: ${{ steps.snyk-configuration.outputs.available == 'true' }}
-        run: python -m pip install --requirement requirements_dev.txt --requirement requirements_test.txt --requirement requirements_docs.txt
-      - name: Gate development and documentation dependencies
+        run: python -m pip install -r requirements_dev.txt -r requirements_test.txt -r requirements_docs.txt -r requirements_release.txt
+      - name: Gate development, documentation and release dependencies
         if: ${{ steps.snyk-configuration.outputs.available == 'true' }}
         env:
           SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
         run: |
-          for requirements_file in requirements_dev.txt requirements_docs.txt; do
+          for requirements_file in requirements_dev.txt requirements_docs.txt requirements_release.txt; do
             snyk test --file="$requirements_file" --package-manager=pip --severity-threshold=high
           done
       - name: Report test-environment vulnerabilities
@@ -196,10 +206,86 @@ jobs:
           GIT_CONFIG_VALUE_0: sha256
         with:
           fetch-depth: 0
-      - name: Version, tag and publish Bosch Dry
+      - name: Identify the validated revision or a pending release
+        id: target
         env:
           GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          # Checkout can pin origin/main to the original SHA on a rerun.
+          git fetch origin refs/heads/main:refs/remotes/origin/main --tags
+          base="v$(jq -er .version custom_components/bosch_dry/manifest.json)"
+          [[ $base =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          git merge-base --is-ancestor "$base" HEAD
+          latest=$(gh release view --json tagName --jq .tagName)
+          if [[ $(git rev-parse origin/main) == "$GITHUB_SHA" ]]; then
+            [[ $latest == "$base" ]] || { echo "::error::Resume the pending release first"; exit 1; }
+            echo "base=$base" >> "$GITHUB_OUTPUT"
+          elif [[ $latest == "$base" ]]; then
+            # Reruns check out the original SHA even if the atomic push succeeded.
+            child=$(git rev-list --first-parent --reverse HEAD..origin/main | sed -n '1p')
+            if [[ -n $child && $(git show -s --format=%P "$child") == "$GITHUB_SHA" ]]; then
+              tag=$(git tag --points-at "$child" --list 'v*')
+              if [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && $(git show -s --format=%s "$child") == "Release $tag" ]]; then
+                echo "retry=$tag" >> "$GITHUB_OUTPUT"
+              fi
+            fi
+          fi
+
+      - name: Resolve version and release notes from merged PRs
+        if: steps.target.outputs.base != ''
+        id: plan
+        uses: release-drafter/release-drafter@219950ee989b0cc9e6515de35a006bb6686309b7 # v8.0.0
+        with:
+          config-name: file:release-drafter.yml
+          from: ${{ steps.target.outputs.base }}
+          dry-run: true
+
+      - name: Update versions and push the release commit and tag together
+        if: steps.plan.outputs.labels != '' && steps.plan.outputs.labels != '[]'
+        id: version
+        env:
+          BASE: ${{ steps.target.outputs.base }}
+          VERSION: ${{ steps.plan.outputs.resolved_version }}
+          NOTES: ${{ steps.plan.outputs.body }}
+        shell: bash
+        run: |
+          if grep -qx '## Conflicting release labels' <<< "$NOTES"; then
+            echo "::error::Choose one release label per PR and rerun this job"
+            exit 1
+          fi
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && -n $NOTES ]]
+          python3 -m venv "$RUNNER_TEMP/bump"
+          "$RUNNER_TEMP/bump/bin/pip" install --disable-pip-version-check -r requirements_release.txt
+          "$RUNNER_TEMP/bump/bin/bump-my-version" bump --current-version "${BASE#v}" --new-version "$VERSION"
+          {
+            head -n 1 CHANGELOG.md
+            printf '\n## %s (%s)\n\n%s\n' "$VERSION" "$(date -u +%F)" "$NOTES"
+            tail -n +2 CHANGELOG.md
+          } > "$RUNNER_TEMP/changelog"
+          mv "$RUNNER_TEMP/changelog" CHANGELOG.md
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          python3 scripts/release.py
+          git add custom_components/bosch_dry/manifest.json pyproject.toml docs/conf.py CHANGELOG.md
+          git commit -m "Release v$VERSION"
+          git tag "v$VERSION"
+          git push --atomic origin HEAD:refs/heads/main "refs/tags/v$VERSION"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Publish the tagged integration with its installation archive
+        if: steps.version.outputs.tag != '' || steps.target.outputs.retry != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag || steps.target.outputs.retry }}
+        shell: bash
+        run: |
+          git archive --format=zip -o "$RUNNER_TEMP/bosch_dry.zip" "$TAG:custom_components" bosch_dry
+          git show "$TAG:CHANGELOG.md" | awk '/^## / {section++; next} section == 1' > "$RUNNER_TEMP/notes.md"
+          if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft); then
+            [[ $draft == true ]] || exit 0
+          else
+            gh release create "$TAG" --verify-tag --draft --title "Bosch Dry $TAG" --notes-file "$RUNNER_TEMP/notes.md"
+          fi
+          gh release upload "$TAG" "$RUNNER_TEMP/bosch_dry.zip" --clobber
+          gh release edit "$TAG" --draft=false --latest
