@@ -75,6 +75,12 @@ supported devices. Both cards show the remaining time once the device confirms
 the deadline. Choose **Continuous** to clear the deadline and hide the countdown.
 See the [card setup guide](docs/getting-started.md#bosch-dry-dashboard-card).
 
+## Diagnostics
+
+[Download diagnostics](docs/getting-started.md#device-diagnostics) for one
+device or compare firmware versions, gateway models and reported capabilities
+across the account. The Matter indicator records observed metadata only.
+
 ## Known limitations
 
 - Bosch cloud discovery does not include the model, so the integration checks

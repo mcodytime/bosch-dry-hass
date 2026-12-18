@@ -11,7 +11,7 @@ from homeassistant.components.binary_sensor import BinarySensorEntity
 from homeassistant.components.humidifier import HumidifierEntity
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.components.switch import SwitchEntity
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 from custom_components.bosch_dry import binary_sensor, humidifier, sensor, switch
 from custom_components.bosch_dry.coordinator import DryState
@@ -159,3 +159,16 @@ async def test_switch_read_only(field: str, key: str) -> None:
     coordinator.session.client.async_set_desired.assert_not_awaited()
     coordinator.data.info["online"] = False
     assert not entity.available
+
+
+async def test_device_offline_during_connection() -> None:
+    """Drop a pending command if the device goes offline during MQTT reconnect."""
+    coordinator = CoordinatorStub("DRY-DEVICE", dry_info("dry_6000i"))
+    entity = switch.BoschDrySwitch(coordinator, "displayEnabled", "display")
+    coordinator.session.async_ensure_connected.side_effect = lambda: setattr(
+        coordinator.data, "connected", False
+    )
+    with pytest.raises(HomeAssistantError, match="offline"):
+        await entity.async_turn_on()
+    coordinator.session.client.async_set_desired.assert_not_awaited()
+    coordinator.async_request_refresh.assert_not_awaited()

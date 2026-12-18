@@ -236,6 +236,7 @@ def test_mqtt_client_does_not_retain_raw_account_topics() -> None:
     assert client.get_info("DRY-DEVICE") == {
         "appliance": {"type": "dry_6000i"},
         "online": True,
+        "matter_metadata_seen": True,
     }
     assert client.get_sensor("DRY-DEVICE") == {"relHumidity": 48}
     assert client.get_metadata("DRY-DEVICE") == {

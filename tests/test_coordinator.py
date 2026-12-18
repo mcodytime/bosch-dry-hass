@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -188,6 +189,7 @@ async def test_recovery_and_partial_identity(hass: HomeAssistant) -> None:
     coordinator.data = await coordinator._async_update_data()
     assert not coordinator.data.connected
     appliance.info = {"online": True}
+    appliance.async_update.return_value = {"reported": {"powerEnabled": False}}
     coordinator.data = await coordinator._async_update_data()
     assert coordinator.data.connected
     assert coordinator.device_info.model == "Dry 8000i"
@@ -202,3 +204,36 @@ async def test_late_unsupported_device_is_evicted(hass: HomeAssistant) -> None:
     assert not coordinator.data.reported
     assert not coordinator.data.connected
     session.client.exclude_serial.assert_called_once_with("TEST-DEVICE")
+
+
+async def test_backoff_and_confirmed_recovery(hass: HomeAssistant) -> None:
+    """Partial updates cannot restore stale controls or restart the retry delay."""
+    coordinator, appliance, _session = make_coordinator(hass)
+    appliance.info = {"appliance": {"type": "dry_6000i"}}
+    coordinator.data = DryState(reported={"powerEnabled": True, "humiditySetpoint": 55})
+    appliance.async_update.side_effect = TimeoutError
+    for seconds in (30, 60, 120, 240, 300, 300):
+        coordinator.data = await coordinator._async_update_data()
+        assert coordinator.update_interval == timedelta(seconds=seconds)
+        assert not coordinator.data.connected
+    for payload in [
+        {"desired": {"powerEnabled": True}},
+        {"reported": {"powerEnabled": "on"}},
+        {"reported": {"displayEnabled": False}},
+    ]:
+        coordinator._handle_push(payload)
+        assert not coordinator.data.connected
+    assert coordinator.data.reported["displayEnabled"] is False
+    coordinator._handle_push({"reported": {"powerEnabled": False}})
+    assert coordinator.data.connected
+    assert coordinator.data.reported["humiditySetpoint"] == 55
+    assert coordinator.update_interval == timedelta(minutes=5)
+    appliance.async_update.side_effect = None
+    appliance.async_update.return_value = {"reported": {}}
+    coordinator.data = await coordinator._async_update_data()
+    assert not coordinator.data.connected
+    assert coordinator.update_interval == timedelta(seconds=30)
+    appliance.async_update.return_value = {"reported": {"powerEnabled": True}}
+    coordinator.data = await coordinator._async_update_data()
+    assert coordinator.data.connected
+    assert coordinator.update_interval == timedelta(minutes=5)

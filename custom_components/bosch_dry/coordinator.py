@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import timedelta
 from typing import Any, Final
 
 from aiohttp import ClientError
@@ -26,6 +28,7 @@ from .session import BaconSession
 
 _LOGGER = logging.getLogger(__name__)
 _SERIAL_PREFIX_LENGTH: Final = 4
+_FIRST_RETRY: Final = timedelta(seconds=30)
 
 
 @dataclass(slots=True)
@@ -58,6 +61,8 @@ class DryState:
 class DryCoordinator(DataUpdateCoordinator[DryState]):
     """Poll and receive live state for one discovered Bacon device."""
 
+    data: DryState
+
     def __init__(
         self,
         hass: HomeAssistant,
@@ -74,6 +79,8 @@ class DryCoordinator(DataUpdateCoordinator[DryState]):
             always_update=True,
             config_entry=entry,
         )
+        self.package_lock = asyncio.Lock()
+        self._next_retry = _FIRST_RETRY
         self.entry = entry
         self.session = session
         self.serial = serial
@@ -99,6 +106,15 @@ class DryCoordinator(DataUpdateCoordinator[DryState]):
         info = self.data.info if self.data is not None else {}
         if device_model(info) is not None and not is_dry_model(info):
             return
+        if self.data is None or not self.data.connected:
+            if not _has_power_report(payload):
+                # A desired-state echo must not revive stale controls or delay retries.
+                partial = self._build(payload, connected=False)
+                if partial != self.data:
+                    self.data = partial
+                    self.async_update_listeners()
+                return
+            self._reset_retry()
         self.async_set_updated_data(self._build(payload))
 
     @callback
@@ -126,8 +142,22 @@ class DryCoordinator(DataUpdateCoordinator[DryState]):
                 _masked_serial(self.serial),
                 type(err).__name__,
             )
-            return self._build({}, connected=False)
+            return self._offline_state()
+        if not _has_power_report(payload):
+            return self._offline_state()
+        self._reset_retry()
         return self._build(payload)
+
+    def _offline_state(self) -> DryState:
+        """Preserve confirmed values and back off retries up to the normal interval."""
+        self.update_interval = self._next_retry
+        self._next_retry = min(2 * self._next_retry, UPDATE_INTERVAL)
+        return self._build({}, connected=False)
+
+    def _reset_retry(self) -> None:
+        """Resume normal polling as soon as the device confirms its power state."""
+        self._next_retry = _FIRST_RETRY
+        self.update_interval = UPDATE_INTERVAL
 
     def _build(self, payload: Mapping[str, Any], *, connected: bool = True) -> DryState:
         """Merge partial shadow updates and attach push-only device metadata."""
@@ -149,6 +179,14 @@ class DryCoordinator(DataUpdateCoordinator[DryState]):
             if device is not None:
                 registry.async_update_device(device.id, name=state.device_name)
         return state
+
+
+def _has_power_report(payload: object) -> bool:
+    """Require a confirmed on/off value before exposing cached controls again."""
+    reported = payload.get("reported") if isinstance(payload, Mapping) else None
+    return isinstance(reported, Mapping) and isinstance(
+        reported.get("powerEnabled"), bool
+    )
 
 
 def _masked_serial(serial: str) -> str:

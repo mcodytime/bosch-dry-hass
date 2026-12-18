@@ -88,6 +88,11 @@ class LaundryAutoSwitch(DryControl, SwitchEntity, RestoreEntity):
         self._report_received = asyncio.Event()
         self._cancel: Callable[[], None] | None = None
 
+    @property
+    def available(self) -> bool:
+        """Allow the local preference to be disabled even during a cloud outage."""
+        return True
+
     async def async_added_to_hass(self) -> None:
         """Restore the preference and arm only a currently running timer."""
         await super().async_added_to_hass()
@@ -129,7 +134,7 @@ class LaundryAutoSwitch(DryControl, SwitchEntity, RestoreEntity):
         return (
             self._deadline == deadline
             and self.is_on
-            and self.available
+            and self.device_available
             and 0 <= time() - deadline <= _MAX_LATENESS
             and self._reported.get(LAUNDRY_TIMER) in (deadline, 0, None)
             and self._reported.get("opMode") in ("laundry", "auto")
@@ -147,7 +152,7 @@ class LaundryAutoSwitch(DryControl, SwitchEntity, RestoreEntity):
             early_shutdown = (
                 0 < self._deadline - now <= _SHUTDOWN_DELAY
                 and self.is_on
-                and self.available
+                and self.device_available
                 and self._reported.get("powerEnabled") is False
                 and self._reported.get("opMode") == "laundry"
                 and end in (None, 0, self._deadline)
@@ -156,7 +161,7 @@ class LaundryAutoSwitch(DryControl, SwitchEntity, RestoreEntity):
                 return
         if not (
             self.is_on
-            and self.available
+            and self.device_available
             and self._reported.get("powerEnabled")
             and self._reported.get("opMode") == "laundry"
             and end

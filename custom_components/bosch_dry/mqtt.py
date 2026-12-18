@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 import math
+import re
 from threading import Lock
 from typing import Any, Final, override
 
@@ -109,8 +110,17 @@ class BoschDryMqttClient(BaconMqttClient):
             )
 
 
+def firmware_version(value: object) -> str | None:
+    """Accept bounded numeric firmware versions with an optional region suffix."""
+    if isinstance(value, str) and re.fullmatch(
+        r"[0-9]{1,4}(?:\.[0-9]{1,4}){1,3}(?:-[A-Z]{2,3})?", value
+    ):
+        return value
+    return None
+
+
 def _safe_info(payload: object) -> dict[str, Any]:
-    """Keep only model and availability from identity and commissioning data."""
+    """Retain typed device details and only the presence of Matter metadata."""
     if not isinstance(payload, Mapping):
         return {}
     safe: dict[str, Any] = {}
@@ -119,6 +129,20 @@ def _safe_info(payload: object) -> dict[str, Any]:
         model = appliance.get("type")
         if isinstance(model, str) and model.strip():
             safe["appliance"] = {"type": model}
+        if version := firmware_version(appliance.get("firmwareVersion")):
+            safe["appliance_firmware"] = version
+    gateway = payload.get("gateway")
+    if isinstance(gateway, Mapping):
+        hardware = gateway.get("hardwareVersion")
+        if isinstance(hardware, str) and re.fullmatch(
+            r"G[0-9]{1,3}-[0-9]{1,3}", hardware
+        ):
+            safe["gateway_model"] = hardware
+        if version := firmware_version(gateway.get("firmwareVersion")):
+            safe["gateway_firmware"] = version
+    matter = payload.get("matter")
+    if isinstance(matter, Mapping) and matter:
+        safe["matter_metadata_seen"] = True
     online = payload.get("online")
     if isinstance(online, bool):
         safe["online"] = online

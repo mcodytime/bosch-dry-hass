@@ -64,6 +64,8 @@ Integration:
 - `config_flow.py` führt durch Anmeldung und erneute Autorisierung des Bosch-
   Kontos.
 - `session.py` verwaltet Anmeldung, Tokenwechsel und die gemeinsame Verbindung pro Konto.
+- `diagnostics.py` erstellt Geräte- und Kontoberichte mit Firmwareständen,
+  unterstützten Funktionen und einem Hinweis auf empfangene Matter-Metadaten.
 - `mqtt.py` filtert empfangene Geräteinformationen, Messwerte und Fähigkeiten.
 - `coordinator.py` führt Abfragen und MQTT-Updates für jeweils ein Gerät zusammen.
 - `bacon.py` liest die von Bosch gemeldeten Gerätedaten und erkennt unterstützte
@@ -102,6 +104,8 @@ Python-Paket; `conftest.py` stellt gemeinsame Testobjekte und Fixtures bereit.
 
 - `test_config_flow.py`: Anmeldung und Geräteerkennung.
 - `test_setup.py`: Einrichtung des Eintrags und Auswahl der Bosch-Geräte.
+- `test_diagnostics.py` prüft die Auswahl der Geräte, den Datenschutz und
+  die Ausgabe bei fehlenden Firmware-Daten.
 - `test_session.py`: MQTT-Verbindung, Token-Erneuerung und erneute Anmeldung.
 - `test_coordinator.py`: Zusammenführen von Gerätezuständen und Fehlerfälle.
 - `test_bacon.py`: Erkennung unterstützter Modelle und Auslesen von Metadaten.

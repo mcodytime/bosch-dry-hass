@@ -126,6 +126,47 @@ The previous `custom:bosch-dry-card` type keeps both panels together. To split
 an existing card, add the two new cards and remove the old one after checking
 the device selections.
 
+## Device diagnostics
+
+In **Settings → Devices & services → Bosch Dry**, open the menu for the
+integration entry and select **Download diagnostics** to compare all supported
+dehumidifiers in the `devices` list. For a single report, open the device
+page and download diagnostics from its menu.
+
+Each report includes the series, model variant, gateway model, gateway and
+appliance firmware, reported modes and control fields. These reflect the
+latest received metadata. Missing values may appear after Bosch publishes
+the next update. A listed control may be read-only in the current mode.
+
+- `matter_metadata_seen` means a nonempty Matter section was observed in a
+  Bosch device information message since the current session started. Neither
+  value establishes whether the device can pair with a separate controller.
+- `firmware_package` comes from one read-only package request per supported
+  device on download. It shows the reported package, version and automatic
+  update setting when available. It does not check for new firmware or install it.
+- `offline`, `busy`, `unavailable` and `unknown` indicate a disconnected broker,
+  another pending read, a failed request or an unrecognized response.
+
+The integration excludes account credentials, device IDs, room names, network
+details and pairing codes from its report. Home Assistant adds its own system
+information and may include a device name in the filename. Review both before
+sharing a download.
+
+## Cloud interruptions
+
+Bosch Dry uses HomeCom for device discovery, live readings and commands. After
+a failed status read, Home Assistant retains the last confirmed state in memory
+and marks device controls unavailable. It retries after 30 seconds, then after
+one, two and four minutes, up to the normal five-minute interval. A confirmed
+power report can restore availability sooner. A command acknowledgement alone
+cannot restore availability.
+
+The **Turn on in Auto after laundry timer** preference is local. While the
+integration is loaded, you can still change this switch in Home Assistant if
+the device is offline. Home Assistant does not queue commands or replay a
+timer that expired during the outage. A restart still needs a working Bosch
+connection to discover devices.
+
 ## Laundry timer
 
 1. Select **Laundry** and wait for confirmation from the dehumidifier.
