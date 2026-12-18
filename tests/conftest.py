@@ -29,7 +29,9 @@ class CoordinatorStub:
         self.last_update_success = True
         self._listeners: list[Callable[[], None]] = []
 
-    def async_add_listener(self, listener: Callable[[], None]) -> Callable[[], None]:
+    def async_add_listener(
+        self, listener: Callable[[], None], context: object = None
+    ) -> Callable[[], None]:
         """Register a callback that can be triggered by a test."""
         self._listeners.append(listener)
         return lambda: self._listeners.remove(listener)

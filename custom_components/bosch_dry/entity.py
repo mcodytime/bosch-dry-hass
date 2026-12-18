@@ -111,7 +111,12 @@ class DryControl(DryEntity):
         """Return writable capability metadata for the device."""
         return state_block(self.coordinator.data.metadata)
 
-    async def _async_set(self, payload: Mapping[str, Any]) -> None:
+    async def _async_set(
+        self,
+        payload: Mapping[str, Any],
+        *,
+        still_requested: Callable[[], bool] | None = None,
+    ) -> None:
         """Send desired shadow values and wait for a fresh reported state."""
         if not self.available or not is_dry_model(self.coordinator.data.info):
             raise HomeAssistantError("Bosch device is unavailable")
@@ -131,6 +136,8 @@ class DryControl(DryEntity):
                 )
         try:
             await self.coordinator.session.async_ensure_connected()
+            if still_requested is not None and not still_requested():
+                return
             await self.coordinator.session.client.async_set_desired(
                 self.coordinator.serial, dict(payload)
             )

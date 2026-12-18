@@ -43,6 +43,9 @@
       }
     },
     "switch": {
+      "auto_after_laundry": {
+        "name": "Turn on in Auto after laundry timer"
+      },
       "display": {
         "name": "Display"
       },

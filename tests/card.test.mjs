@@ -323,3 +323,65 @@ test("laundry timer uses whole hours, explicit continuous mode and confirmed end
   card.hass = hass;
   assert.equal(timer.group.hidden, true);
 });
+
+test("both cards follow the selected device's confirmed laundry countdown", async () => {
+  const hass = fixture();
+  const key = "laundry_timer_remaining_minutes";
+  const state = hass.states["humidifier.a_dryer"];
+  state.attributes = { mode: "laundry", laundry_timer_end: 1893456000, laundry_timer_writable: false };
+  const control = await mount(hass, "a", elements.get("bosch-dry-control-card"));
+  const status = await mount(hass, "a", elements.get("bosch-dry-status-card"));
+  const other = await mount(hass, "b", elements.get("bosch-dry-status-card"));
+  assert.equal(status._status.config.entities.length, 5);
+  state.attributes[key] = 85;
+  control.hass = status.hass = other.hass = hass;
+  assert.match(control._timer.summary.textContent, /^Restzeit: 1 Std. 25 Min. · Ende: .*Schreibgeschützt/);
+  const mounted = status._status;
+  const row = mounted.config.entities.at(-1);
+  assert.equal(row.type, "attribute");
+  assert.equal(row.entity, "humidifier.a_dryer");
+  assert.equal(row.attribute, key);
+  assert.equal(row.suffix, "min");
+  assert.equal(other._status.config.entities.length, 5);
+  state.attributes[key] = 0;
+  control.hass = status.hass = hass;
+  assert.equal(status._status, mounted);
+  assert.match(control._timer.summary.textContent, /^Restzeit: 0 Min./);
+  state.state = "off";
+  control.hass = status.hass = hass;
+  assert.doesNotMatch(control._timer.summary.textContent, /Restzeit/);
+  assert.equal(status._status.config.entities.length, 5);
+  state.state = "on";
+  delete state.attributes[key];
+  state.attributes.laundry_timer_end = 0;
+  control.hass = status.hass = { ...hass, language: "en" };
+  assert.equal(control._timer.summary.textContent, "Continuous · Read only");
+  assert.equal(status._status.config.entities.length, 5);
+});
+
+test("return to Auto toggles the selected device preference only", async () => {
+  const hass = fixture();
+  for (const id of ["a", "b"]) {
+    const entity_id = "switch." + id + "_resume";
+    hass.entities[entity_id] = { platform: "bosch_dry", device_id: id, entity_id, translation_key: "auto_after_laundry" };
+    hass.states[entity_id] = { state: "off" };
+  }
+  const attrs = { mode: "laundry", available_modes: ["auto", "laundry"], laundry_timer_writable: true };
+  hass.states["humidifier.b_dryer"].attributes = attrs;
+  const calls = [];
+  hass.callService = async (...args) => calls.push(args);
+  const card = await mount(hass, "b", elements.get("bosch-dry-control-card"));
+  const button = card._controls.at(-1).button;
+  assert.ok(card._timer.group.children.includes(button));
+  await button.onclick();
+  assert.equal(button["aria-pressed"], "false");
+  assert.deepEqual(calls.pop(), ["switch", "turn_on", { entity_id: "switch.b_resume" }]);
+  hass.states["switch.b_resume"].state = "on";
+  card.hass = hass;
+  assert.equal(button["aria-pressed"], "true");
+  await button.onclick();
+  assert.deepEqual(calls.pop(), ["switch", "turn_off", { entity_id: "switch.b_resume" }]);
+  attrs.available_modes = ["laundry"];
+  card.hass = hass;
+  assert.equal(button.hidden, true);
+});

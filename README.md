@@ -23,6 +23,7 @@ to Bosch Dry 6000i or Bosch Dry 8000i. A name you set in Home Assistant takes pr
 - A native Home Assistant dehumidifier entity for power, target humidity, and
   `auto`, `night`, and `laundry` modes.
 - Separate switches for the child lock and display, with device-confirmed states.
+- An optional per-device switch to turn on in Auto when the laundry timer expires.
 - Sensors for current relative humidity and room temperature.
 - Status sensors for a full water tank, defrosting, condensate pump, and idle
   state.
@@ -70,7 +71,8 @@ card**. Add **Bosch Dry – Controls** and **Bosch Dry – Status** independentl
 The original combined card still works on existing dashboards.
 
 Select **Laundry** on the controls card to set the duration in whole hours on
-supported devices. Choose **Continuous** to clear the deadline.
+supported devices. Both cards show the remaining time once the device confirms
+the deadline. Choose **Continuous** to clear the deadline and hide the countdown.
 See the [card setup guide](docs/getting-started.md#bosch-dry-dashboard-card).
 
 ## Known limitations

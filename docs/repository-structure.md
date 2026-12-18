@@ -70,11 +70,13 @@ Integration:
   Modellkennungen.
 - `entity.py` registriert Entitäten erst, wenn ein Coordinator ein unterstütztes
   Modell erkannt hat. Die Prüfung wird von allen Plattformen gemeinsam genutzt.
-- `humidifier.py` stellt Ein/Aus, Ziel-Feuchte und Betriebsmodi bereit.
+- `humidifier.py` stellt Ein/Aus, Zielfeuchte, Betriebsmodi und die
+  verbleibende Zeit des Wäschetimers bereit.
 - `bosch-dry-card.js` stellt die Steuerung und die Statusanzeige als zwei
   Karten bereit. Die kombinierte Karte bleibt für bestehende Dashboards erhalten.
 - `services.yaml` beschreibt die Aktion für die Laufzeit im Wäschemodus.
-- `switch.py` schaltet die Kindersicherung und das Display ein und aus.
+- `switch.py` schaltet die Kindersicherung und das Display ein und aus. Optional
+  schaltet es das Gerät nach Timerablauf einmalig im Automatikmodus ein.
 - `sensor.py` stellt Luftfeuchtigkeit und Raumtemperatur bereit.
 - `binary_sensor.py` stellt Statuswerte wie vollen Wasserbehälter und
   Abtauvorgang bereit.
@@ -105,6 +107,7 @@ Python-Paket; `conftest.py` stellt gemeinsame Testobjekte und Fixtures bereit.
 - `test_bacon.py`: Erkennung unterstützter Modelle und Auslesen von Metadaten.
 - `test_entities.py`: Entitätserstellung, Sensorwerte und Ausschluss anderer
   Modelle.
+- `test_laundry_auto.py` prüft die Rückkehr zum Automatikmodus nach Timerablauf.
 - `test_humidifier.py`: Zustände, Betriebsmodi und Prüfung von Steuerbefehlen.
 
 `release_tests/test_release.py` prüft Versionen, Lizenzdateien, Release-Labels
