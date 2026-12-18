@@ -2,8 +2,3 @@
 max-line-length = 88
 extend-ignore = E203,E501
 extend-exclude = .pre-commit-cache,.venv,venv,docs/_build
-
-[flake8:local-plugins]
-extension =
-    BDR = scripts.flake8_docstrings:DocstringChecker
-paths = .

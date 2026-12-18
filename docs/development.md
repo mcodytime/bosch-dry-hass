@@ -25,14 +25,16 @@ regenerated each time the site is built.
 
 ## Docstrings
 
-The local Flake8 plugin in `scripts/flake8_docstrings.py` checks Python modules,
-classes, functions and methods, including async functions, nested definitions,
-tests and scripts. A comment or a whitespace-only string fails with `BDR100`.
-Describe the behavior in the first statement of the module or definition.
+[interrogate](https://github.com/econchick/interrogate) requires 100% docstring
+coverage as configured in `pyproject.toml`. This includes modules, classes,
+methods, async functions, private helpers and nested callbacks in the
+integration, tests, scripts and documentation. Use a nonempty English
+docstring as the first statement. Comments and blank strings do not count.
 
-Run `pre-commit run flake8 --all-files` to check every tracked Python file.
-The installed commit hook checks staged Python files. GitHub Actions runs the
-full check on every push and pull request.
+Run `pre-commit run interrogate --all-files --verbose` to see the coverage
+report for all tracked Python files. Pre-commit installs the pinned tool in
+an isolated environment. The commit hook checks staged Python files and
+GitHub Actions runs the full check on every push and pull request.
 
 ## Secret scanning
 

@@ -34,3 +34,9 @@ repos:
     hooks:
       - id: mypy
         pass_filenames: false
+
+  - repo: https://github.com/econchick/interrogate  # 1.7.0
+    rev: 4894019dc8876092bc9b6d56878798c550fad998 # pragma: allowlist secret
+    hooks:
+      - id: interrogate
+        args: [--config=pyproject.toml]
