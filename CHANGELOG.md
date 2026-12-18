@@ -1,5 +1,9 @@
 # Bosch Dry changelog
 
+## 0.5.0 (2026-12-18)
+
+- Add device diagnostics and improve recovery after HomeCom outages (#11)
+
 ## 0.4.1 (2026-12-18)
 
 - Fix the return to Auto after a laundry timer switches the dehumidifier off (#10)
