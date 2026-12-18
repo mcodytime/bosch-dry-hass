@@ -85,7 +85,7 @@ See the [card setup guide](docs/getting-started.md#bosch-dry-dashboard-card).
 
 ## Development
 
-Use Python 3.14.2 or newer. The project uses type hints, Black, Flake8, Mypy,
+Use Python 3.14.2 or newer. The project uses type hints, Black, Ruff, mypy, interrogate,
 pytest, and pre-commit. GitHub Actions runs the checks on each push and pull
 request.
 

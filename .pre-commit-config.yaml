@@ -24,10 +24,10 @@ repos:
       - id: black
         args: [--line-length=88]
 
-  - repo: https://github.com/PyCQA/flake8
-    rev: 1c7fec1973ed3a7c192dbe1e96906fbbd1dbe49e # 7.5.0
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: 580f4ecf88124e8226fb96231fe92f115d14b339 # v0.17.8
     hooks:
-      - id: flake8
+      - id: ruff-check
 
   - repo: https://github.com/pre-commit/mirrors-mypy
     rev: ad26ebfa797fcb9b8f83275937c1c1d6e126719c # v2.4.1
@@ -35,8 +35,8 @@ repos:
       - id: mypy
         pass_filenames: false
 
-  - repo: https://github.com/econchick/interrogate  # 1.7.0
-    rev: 4894019dc8876092bc9b6d56878798c550fad998 # pragma: allowlist secret
+  - repo: https://github.com/econchick/interrogate
+    rev: 4894019dc8876092bc9b6d56878798c550fad998 # 1.7.0
     hooks:
       - id: interrogate
         args: [--config=pyproject.toml]

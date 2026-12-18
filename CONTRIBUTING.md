@@ -30,7 +30,7 @@ and pull requests.
   `interrogate` hook requires 100% docstring coverage.
 - Add type hints to functions and public interfaces.
 - Keep functions focused and prefer standard library features.
-- Format with Black, lint with Flake8, and keep Mypy clean.
+- Format with Black, lint with Ruff, and keep mypy clean.
 - Put translated user-facing text in `translations/`.
 - Add or update tests when behavior changes.
 

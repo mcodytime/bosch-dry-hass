@@ -23,6 +23,13 @@ The generated site is in `docs/_build/html/`. The `sphinx.ext.autodoc`
 reference reads current integration docstrings, so code documentation is
 regenerated each time the site is built.
 
+## Python linting
+
+Run `pre-commit run ruff-check --all-files` to check Python code for style
+issues and common errors. Ruff uses the E, F and W rules configured in
+`pyproject.toml`. Black handles formatting and line wrapping. Run
+`pre-commit run mypy --all-files` to check integration types.
+
 ## Docstrings
 
 [interrogate](https://github.com/econchick/interrogate) requires 100% docstring
