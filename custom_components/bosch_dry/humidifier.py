@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from datetime import datetime
+from math import ceil
 from time import time
 from typing import Any
 
@@ -12,9 +15,10 @@ from homeassistant.components.humidifier import (
     HumidifierEntityFeature,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.event import async_call_later
 
 from .bacon import valid_percentage
 from .const import DRY_MODES, LAUNDRY_TIMER, MAX_TIMESTAMP
@@ -45,6 +49,49 @@ class BoschDryHumidifier(DryControl, HumidifierEntity):
     def __init__(self, coordinator: DryCoordinator) -> None:
         """Create the native Home Assistant humidifier entity."""
         super().__init__(coordinator, "dehumidifier")
+        self._cancel_tick: Callable[[], None] | None = None
+
+    async def async_added_to_hass(self) -> None:
+        """Start tracking a confirmed timer, including after a Home Assistant restart."""
+        await super().async_added_to_hass()
+        self.async_on_remove(self._stop_countdown)
+        self._schedule_countdown()
+
+    @callback
+    def _stop_countdown(self) -> None:
+        """Cancel the pending local update when the timer changes or unloads."""
+        if self._cancel_tick is not None:
+            self._cancel_tick()
+            self._cancel_tick = None
+
+    def _remaining_seconds(self) -> float | None:
+        """Distinguish a finished countdown from continuous or inactive drying."""
+        end = self._reported.get(LAUNDRY_TIMER)
+        if not end or not self.is_on or self.mode != "laundry" or not self.available:
+            return None
+        return max(0, end - time())
+
+    @callback
+    def _schedule_countdown(self) -> None:
+        """Align updates to the device deadline without polling the broker."""
+        self._stop_countdown()
+        seconds = self._remaining_seconds()
+        if seconds:
+            self._cancel_tick = async_call_later(
+                self.hass, seconds % 60 or 60, self._countdown_tick
+            )
+
+    @callback
+    def _countdown_tick(self, now: datetime) -> None:
+        """Refresh only this entity when the displayed minute changes."""
+        self._cancel_tick = None
+        self._handle_coordinator_update()
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        """Reschedule on device changes before publishing the latest state."""
+        self._schedule_countdown()
+        super()._handle_coordinator_update()
 
     @property
     def is_on(self) -> bool | None:
@@ -136,12 +183,17 @@ class BoschDryHumidifier(DryControl, HumidifierEntity):
         capability = self._metadata.get(LAUNDRY_TIMER)
         if not isinstance(capability, dict) and LAUNDRY_TIMER not in self._reported:
             return {}
-        return {
+        attributes: dict[str, Any] = {
             "laundry_timer_end": self._reported.get(LAUNDRY_TIMER),
             "laundry_timer_writable": not (
                 isinstance(capability, dict) and capability.get("ro") is True
             ),
         }
+
+        seconds = self._remaining_seconds()
+        if seconds is not None:
+            attributes["laundry_timer_remaining_minutes"] = ceil(seconds / 60)
+        return attributes
 
     async def async_set_laundry_timer(self, hours: int | float) -> None:
         """Write an epoch deadline in seconds or zero for continuous drying."""

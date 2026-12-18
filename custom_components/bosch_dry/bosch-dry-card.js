@@ -49,6 +49,14 @@ function deviceEntries(hass, deviceId) {
   );
 }
 
+const remainingKey = "laundry_timer_remaining_minutes";
+
+function remainingMinutes(state) {
+  const minutes = state?.attributes?.[remainingKey];
+  return state?.state === "on" && state.attributes?.mode === "laundry" &&
+    Number.isSafeInteger(minutes) && minutes >= 0 ? minutes : null;
+}
+
 function cardConfig(hass, deviceId, entries, view) {
   const fields = new Map();
   for (const entry of entries) {
@@ -59,6 +67,14 @@ function cardConfig(hass, deviceId, entries, view) {
   ).map(([key, en, de, icon]) =>
     ({ entity: fields.get(key), name: german(hass) ? de : en, icon })
   );
+  const main = fields.get("humidifier:dehumidifier");
+  if (view === "status" && remainingMinutes(hass.states[main]) !== null) {
+    entities.push({
+      type: "attribute", entity: main, attribute: remainingKey,
+      name: german(hass) ? "Restzeit Wäsche" : "Laundry time remaining",
+      icon: "mdi:timer-outline", suffix: "min",
+    });
+  }
   const status = entities.length
     ? { type: "entities", show_header_toggle: false, state_color: true, entities }
     : null;
@@ -67,7 +83,6 @@ function cardConfig(hass, deviceId, entries, view) {
     status.title = deviceName(hass.devices?.[deviceId]);
     return { status };
   }
-  const main = fields.get("humidifier:dehumidifier");
   if (!main) return null;
   const dial = {
     type: "humidifier",
@@ -79,7 +94,10 @@ function cardConfig(hass, deviceId, entries, view) {
     [fields.get("switch:child_lock"), german(hass) ? "Kindersicherung" : "Child lock", "mdi:human-child"],
     [fields.get("switch:display"), "Display", "mdi:monitor"],
   ].filter(([entity]) => entity);
-  return { dial, controls, status: view === "combined" ? status : null };
+  return {
+    dial, controls, autoAfterLaundry: fields.get("switch:auto_after_laundry"),
+    status: view === "combined" ? status : null,
+  };
 }
 
 const styles = `
@@ -115,6 +133,10 @@ const styles = `
     background: var(--primary-color); color: var(--text-primary-color);
   }
   .timer { margin: 0 14px; }
+  .timer .auto-return {
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+    width: 100%; padding: 6px 10px; margin-top: 8px;
+  }
   .timer small { display: block; margin-top: 6px; color: var(--secondary-text-color); }
   .timer-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
   .timer-actions button { padding: 0 10px; flex: 1 1 auto; }
@@ -128,7 +150,7 @@ const styles = `
     display: grid; justify-items: center; align-content: center;
     flex: 1 1 0; gap: 4px; padding: 8px 2px; font-size: 13px;
   }
-  .controls .lock-badge[hidden], .choices button[hidden] { display: none; }
+  .timer .auto-return[hidden], .controls .lock-badge[hidden], .choices button[hidden] { display: none; }
   button:disabled { cursor: default; opacity: .6; }
   [role=alert]:not(:empty) { padding: 8px 14px; color: var(--error-color); }
 `;
@@ -185,10 +207,15 @@ class BoschDryCard extends HTMLElement {
     const registryChanged = !this._entries || this._registry !== hass.entities || this._id !== id;
     if (registryChanged) {
       this._entries = deviceEntries(hass, id);
+      this._mainId = this._entries.find(entry => fieldKey(entry) === "humidifier:dehumidifier")?.entity_id;
       this._registry = hass.entities;
       this._id = id;
     }
     const presence = this._entries.map(({ entity_id }) => Boolean(hass.states[entity_id]));
+    // Remount the native entities card only when the countdown row appears or disappears.
+    if (this.constructor.view === "status") {
+      presence.push(remainingMinutes(hass.states[this._mainId]) !== null);
+    }
     if (registryChanged || this._device !== hass.devices?.[id] ||
         this._language !== hass.language || !this._presence ||
         presence.some((present, i) => present !== this._presence[i])) {
@@ -236,6 +263,13 @@ class BoschDryCard extends HTMLElement {
     this._controls = config.controls.map(([entity, name, icon]) =>
       this._createControl(controls, entity, name, icon)
     );
+    if (config.autoAfterLaundry) {
+      const name = german(this._hass) ? "Nach Ablauf: Ein + Auto" : "When finished: Turn on in Auto";
+      const auto = this._createControl(this._timer.group, config.autoAfterLaundry, name, "mdi:autorenew");
+      auto.button.className = "auto-return";
+      auto.button.append(name);
+      this._controls.push(auto);
+    }
     panel.append(this._error);
     this.shadowRoot.replaceChildren(style, panel);
     if (this._status) {
@@ -298,6 +332,13 @@ class BoschDryCard extends HTMLElement {
       summary = (de ? "Ende: " : "Ends: ") + date.toLocaleString(this._hass.language, {
         dateStyle: "short", timeStyle: "short", timeZone: this._hass.config?.time_zone,
       });
+    }
+    const minutes = remainingMinutes(state);
+    if (minutes !== null) {
+      const hoursLeft = Math.floor(minutes / 60);
+      const duration = (hoursLeft ? hoursLeft + (de ? " Std. " : " h ") : "") +
+        (minutes % 60) + (de ? " Min." : " min");
+      summary = (de ? "Restzeit: " : "Remaining: ") + duration + " · " + summary;
     }
     if (!attrs.laundry_timer_writable) summary += de ? " · Schreibgeschützt" : " · Read only";
     if (timer.summary.textContent !== summary) timer.summary.textContent = summary;
@@ -406,6 +447,11 @@ class BoschDryCard extends HTMLElement {
     if (badge) {
       badge.hidden = !available;
       badge.setAttribute("icon", on ? "mdi:lock" : "mdi:lock-open-variant");
+    }
+    if (icon === "mdi:autorenew") {
+      symbol.setAttribute("icon", on ? "mdi:check-circle" : "mdi:circle-outline");
+      const availableModes = this._hass.states[this._mainId]?.attributes?.available_modes;
+      button.hidden = Array.isArray(availableModes) && !availableModes.includes("auto");
     }
     if (icon === "mdi:monitor") {
       symbol.setAttribute("icon", state === "off" ? "mdi:monitor-off" : icon);

@@ -21,7 +21,7 @@ from .conftest import ConfigEntryStub, CoordinatorStub, dry_info
 PLATFORM_CASES: list[tuple[Callable[..., Awaitable[None]], int, type[Any]]] = [
     (humidifier.async_setup_entry, 1, HumidifierEntity),
     (sensor.async_setup_entry, 2, SensorEntity),
-    (switch.async_setup_entry, 2, SwitchEntity),
+    (switch.async_setup_entry, 3, SwitchEntity),
     (binary_sensor.async_setup_entry, 4, BinarySensorEntity),
 ]
 

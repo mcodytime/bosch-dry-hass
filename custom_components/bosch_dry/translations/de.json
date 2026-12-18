@@ -43,6 +43,9 @@
       }
     },
     "switch": {
+      "auto_after_laundry": {
+        "name": "Nach Wäschetimer im Automatikmodus einschalten"
+      },
       "display": {
         "name": "Display"
       },

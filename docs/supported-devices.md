@@ -21,6 +21,7 @@ entities.
 | Dehumidifier | Power, target humidity, and the device's supported `auto`, `night`, and `laundry` modes |
 | Child lock switch | Enable or disable the control panel lock |
 | Display switch | Turn the device display on or off |
+| Auto after laundry switch | Turn on in Auto once after a timed laundry cycle. Off by default. |
 | Humidity sensor | Current room relative humidity |
 | Temperature sensor | Current room temperature |
 | Status sensors | Full water tank, defrosting, condensate pump, and idle state |

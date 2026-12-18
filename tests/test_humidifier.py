@@ -309,3 +309,63 @@ async def test_laundry_timer_service_dispatch(
     coordinator.session.client.async_set_desired.assert_awaited_once_with(
         coordinator.serial, {"laundryModeTimestamp": 0}
     )
+
+
+async def test_laundry_countdown(
+    hass: HomeAssistant, coordinator: CoordinatorStub
+) -> None:
+    """Round up to minutes, tick at the deadline and never poll the device."""
+    coordinator.data.reported.update(opMode="laundry", laundryModeTimestamp=1125)
+    entity = BoschDryHumidifier(coordinator)
+    entity.hass = hass
+    key = "laundry_timer_remaining_minutes"
+    module = "custom_components.bosch_dry.humidifier"
+    with (
+        patch(f"{module}.time", return_value=1000.5) as clock,
+        patch(f"{module}.async_call_later") as schedule,
+        patch.object(entity, "async_write_ha_state") as write,
+    ):
+        await entity.async_added_to_hass()
+        assert entity.extra_state_attributes[key] == 3
+        for now, delay, minutes in [(1005, 4.5, 2), (1065, 60, 1), (1125, 60, 0)]:
+            _, seconds, tick = schedule.call_args.args
+            assert seconds == delay
+            clock.return_value = now
+            tick(None)
+            assert entity.extra_state_attributes[key] == minutes
+        assert write.call_count == schedule.call_count == 3
+        coordinator.async_request_refresh.assert_not_awaited()
+
+        # A new deadline starts a fresh countdown and continuous mode cancels it.
+        cancel = schedule.return_value
+        coordinator.data.reported["laundryModeTimestamp"] = 4725
+        coordinator.notify()
+        assert entity.extra_state_attributes[key] == 60
+        coordinator.data.reported["laundryModeTimestamp"] = 0
+        coordinator.notify()
+        cancel.assert_called_once_with()
+        assert key not in entity.extra_state_attributes
+
+        cancel.reset_mock()
+        coordinator.data.reported["laundryModeTimestamp"] = 4725
+        coordinator.notify()
+        entity.add_to_platform_abort()
+        cancel.assert_called_once_with()
+        assert not coordinator._listeners
+
+
+@pytest.mark.parametrize(
+    "inactive", ["off", "offline", "auto", "continuous", "unknown"]
+)
+def test_no_inactive_countdown(coordinator: CoordinatorStub, inactive: str) -> None:
+    """Never show a stale deadline as an active laundry countdown."""
+    coordinator.data.reported.update(
+        powerEnabled=inactive != "off",
+        opMode="auto" if inactive == "auto" else "laundry",
+        laundryModeTimestamp={"continuous": 0, "unknown": None}.get(
+            inactive, 2000000000
+        ),
+    )
+    coordinator.data.connected = inactive != "offline"
+    entity = BoschDryHumidifier(coordinator)
+    assert "laundry_timer_remaining_minutes" not in entity.extra_state_attributes

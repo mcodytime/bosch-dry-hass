@@ -134,6 +134,37 @@ the device selections.
    time zone. Applying a new duration replaces the previous deadline.
 3. Choose **Continuous** to remove the deadline without stopping laundry mode.
 
+While the dehumidifier is on in **Laundry** mode, the controls card shows
+the remaining hours and minutes alongside the end time. The status card shows
+the total remaining minutes. Home Assistant updates both locally without
+additional requests to Bosch.
+
+For automations, the humidifier attribute `laundry_timer_remaining_minutes`
+rounds partial minutes up. It reaches zero at the confirmed deadline if the
+device is still in Laundry mode. The attribute is absent during continuous
+operation, when the deadline is unknown, or when the device is off, offline
+or in another mode. Treat a missing value separately from zero.
+
+### Return to Auto after drying
+
+Enable **When finished: Turn on in Auto** below the timer on the controls card.
+This per-device switch is off by default. Home Assistant remembers the setting
+and can resume tracking a running timer after a restart. The dashboard can be
+closed. Home Assistant must be running and connected at expiry.
+
+Three seconds after the confirmed deadline, Home Assistant sends one command
+to turn the device on in Auto, even if the timer switched it off. This leaves
+the target humidity unchanged. Bosch controls when to stop or resume drying.
+Home Assistant does not repeatedly turn the device on.
+
+A manual stop or mode change reported before expiry cancels the pending
+action. Switching to continuous drying cancels it too. The device does not
+report why it switched off, so a stop reported at expiry can be mistaken
+for timer shutdown. Disable the switch to prevent an automatic restart.
+Missed deadlines are not replayed after a restart.
+
+### Set the timer from an automation
+
 The timer is shown only when the device reports support. A read-only timer
 cannot be changed. The timer is stored on the device. For automations, call
 the following action after the device reports `mode: laundry`. Use `hours: 0`
