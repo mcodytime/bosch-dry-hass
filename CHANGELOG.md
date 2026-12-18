@@ -1,5 +1,9 @@
 # Bosch Dry changelog
 
+## 0.4.0 (2026-12-18)
+
+- Show remaining laundry time on both dashboard cards and optionally return to Auto when the timer ends (#9)
+
 ## 0.3.0 (2026-12-17)
 
 - Split Bosch Dry dashboard cards, add a laundry timer and improve device discovery (#5)

@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 project = "Bosch Dry"
 author = "Bosch Dry contributors"
 copyright = "2026, Bosch Dry contributors"
-release = "0.3.0"
+release = "0.4.0"
 
 extensions = ["myst_parser", "sphinx.ext.autodoc"]
 root_doc = "index"
