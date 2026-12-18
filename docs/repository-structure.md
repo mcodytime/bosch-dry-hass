@@ -110,6 +110,9 @@ Python-Paket; `conftest.py` stellt gemeinsame Testobjekte und Fixtures bereit.
 - `.github/workflows/validate.yml` führt Pre-Commit, Tests, Hassfest und HACS-
   Validierung in GitHub Actions aus. `.github/dependabot.yml` prüft regelmäßig
   Workflow-Actions, Pre-Commit-Hooks und Python-Abhängigkeiten auf Updates.
+  Dependabot bündelt montags kleinere Versionsupdates je Bereich (Actions,
+  Hooks, Release-Tools, Dokumentation und Tests). Große Versionssprünge
+  und Änderungen an `homecom_alt` bleiben einzeln prüfbar.
 - `.github/release-drafter.yml` legt fest, welche PR-Labels die nächste
   Version bestimmen. Bump My Version aus `requirements_release.txt` aktualisiert
   die Versionsangaben. Git Archive und die GitHub CLI erstellen das ZIP und
