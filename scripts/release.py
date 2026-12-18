@@ -21,10 +21,12 @@ def run(*args):
 
 
 def git(*args):
+    """Run Git in the current checkout and return its trimmed output."""
     return run("git", *args)
 
 
 def next_version(version, labels):
+    """Apply the PR label to the version or return None for a skipped release."""
     selected = set(labels).intersection(LABELS)
     if len(selected) > 1:
         raise ValueError("Choose only one release label")
@@ -119,6 +121,7 @@ def publish(tag):
 
 
 def main():
+    """Publish validated changes or resume an interrupted release upload."""
     sha = os.environ["GITHUB_SHA"]
     if git("rev-parse", "HEAD") != sha:
         raise ValueError("Checkout does not match validated commit")

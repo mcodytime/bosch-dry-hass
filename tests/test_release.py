@@ -20,10 +20,12 @@ from scripts import release
     ],
 )
 def test_version(label, expected):
+    """Check version bumps and labels that leave the release unchanged."""
     assert release.next_version("0.2.9", [label]) == expected
 
 
 def test_conflicting_labels():
+    """Reject ambiguous release requests before changing any files."""
     with pytest.raises(ValueError):
         release.next_version("0.2.0", ["feature", "bugfix"])
 
@@ -71,6 +73,7 @@ def test_release_retry(tmp_path, monkeypatch):
     latest = "v0.2.0"
 
     def fake(*args):
+        """Run real Git commands and simulate a failed first GitHub upload."""
         nonlocal latest
         if args[0] == "git":
             return real(*args)

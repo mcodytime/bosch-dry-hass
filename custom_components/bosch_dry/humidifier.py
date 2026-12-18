@@ -72,6 +72,7 @@ class BoschDryHumidifier(DryControl, HumidifierEntity):
             return 40, 70, 5
 
         def percent(key: str, default: int) -> int:
+            """Read a whole percentage or fall back to the default device limit."""
             value = capability.get(key)
             if valid_percentage(value) and float(value).is_integer():
                 return int(value)

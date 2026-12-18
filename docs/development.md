@@ -23,6 +23,17 @@ The generated site is in `docs/_build/html/`. The `sphinx.ext.autodoc`
 reference reads current integration docstrings, so code documentation is
 regenerated each time the site is built.
 
+## Docstrings
+
+The local Flake8 plugin in `scripts/flake8_docstrings.py` checks Python modules,
+classes, functions and methods, including async functions, nested definitions,
+tests and scripts. A comment or a whitespace-only string fails with `BDR100`.
+Describe the behavior in the first statement of the module or definition.
+
+Run `pre-commit run flake8 --all-files` to check every tracked Python file.
+The installed commit hook checks staged Python files. GitHub Actions runs the
+full check on every push and pull request.
+
 ## Secret scanning
 
 Pre-commit runs Yelp's `detect-secrets` hook and checks for private keys. The

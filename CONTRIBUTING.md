@@ -25,6 +25,9 @@ and pull requests.
 
 ## Code conventions
 
+- Write a nonempty English docstring for each Python module, class, function
+  and method, including tests, private helpers and nested callbacks. Flake8
+  reports missing or blank docstrings as `BDR100`.
 - Add type hints to functions and public interfaces.
 - Keep functions focused and prefer standard library features.
 - Format with Black, lint with Flake8, and keep Mypy clean.
