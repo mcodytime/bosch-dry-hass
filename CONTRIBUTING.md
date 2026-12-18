@@ -11,6 +11,8 @@ python3.14 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements_dev.txt -r requirements_test.txt
 pre-commit install
+python -m venv .venv-release-tests
+.venv-release-tests/bin/python -m pip install -r requirements_release_tests.txt
 ```
 
 Run the configured checks before opening a pull request:
@@ -18,6 +20,7 @@ Run the configured checks before opening a pull request:
 ```shell
 pre-commit run --all-files
 pytest
+.venv-release-tests/bin/python -m pytest release_tests
 ```
 
 GitHub Actions runs pre-commit, pytest, Hassfest, and HACS validation on pushes

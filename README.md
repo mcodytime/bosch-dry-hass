@@ -100,7 +100,7 @@ pre-commit run --all-files
 pytest
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the separate release test environment and contribution guidelines.
 See [Repository structure](docs/repository-structure.md) for a map of the files.
 See the [online documentation](https://mcodytime.github.io/bosch-dry-hass/) for the user guide, development instructions, and generated code reference.
 
