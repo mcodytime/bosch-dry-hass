@@ -6,5 +6,6 @@ __pycache__/
 .coverage
 .coverage.*
 .venv/
+.venv-release/
 venv/
 docs/_build/

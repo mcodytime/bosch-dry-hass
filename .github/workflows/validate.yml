@@ -145,15 +145,21 @@ jobs:
           snyk-version: v1.1309.1
       - name: Install Python dependencies for Snyk
         if: ${{ steps.snyk-configuration.outputs.available == 'true' }}
-        run: python -m pip install -r requirements_dev.txt -r requirements_test.txt -r requirements_docs.txt -r requirements_release.txt
+        run: |
+          python -m pip install -r requirements_dev.txt -r requirements_test.txt -r requirements_docs.txt
+          # Home Assistant pins a different httpx2 version from the release tools.
+          python -m venv "$RUNNER_TEMP/bump"
+          "$RUNNER_TEMP/bump/bin/python" -m pip install -r requirements_release.txt
       - name: Gate development, documentation and release dependencies
         if: ${{ steps.snyk-configuration.outputs.available == 'true' }}
         env:
           SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
         run: |
-          for requirements_file in requirements_dev.txt requirements_docs.txt requirements_release.txt; do
+          for requirements_file in requirements_dev.txt requirements_docs.txt; do
             snyk test --file="$requirements_file" --package-manager=pip --severity-threshold=high
           done
+          snyk test --file=requirements_release.txt --package-manager=pip --severity-threshold=high \
+            --command="$RUNNER_TEMP/bump/bin/python"
       - name: Report test-environment vulnerabilities
         if: ${{ steps.snyk-configuration.outputs.available == 'true' }}
         env:
