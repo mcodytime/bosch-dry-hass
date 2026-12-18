@@ -1,6 +1,7 @@
 """Test the optional one-shot return to Bosch humidity regulation."""
 
-from unittest.mock import Mock, patch
+import asyncio
+from unittest.mock import Mock, call, patch
 
 import pytest
 from homeassistant.core import HomeAssistant, State
@@ -47,30 +48,49 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> Mock:
     return now
 
 
-@pytest.mark.parametrize("shutdown", [False, True])
+@pytest.mark.parametrize("shutdown_at", [None, 1099, 1100, 1102])
 async def test_resume_once(
-    preference: LaundryAutoSwitch, device: CoordinatorStub, clock: Mock, shutdown: bool
+    preference: LaundryAutoSwitch,
+    device: CoordinatorStub,
+    clock: Mock,
+    shutdown_at: int | None,
 ) -> None:
-    """Power on in Auto at expiry, then let Bosch idle without further commands."""
+    """A 6000i can report Off in Laundry and lock mode selection until powered on."""
     assert preference.is_on is False
     clock.schedule.assert_not_called()
     await preference.async_turn_on()
     _, delay, resume = clock.schedule.call_args.args
     assert delay == 103
-    clock.return_value = 1100
-    if shutdown:
+    expected = []
+    if shutdown_at is not None:
+        clock.return_value = shutdown_at
         device.data.reported.update(powerEnabled=False, laundryModeTimestamp=0)
+        device.data.metadata = {"shadows": {"state": {"opMode": {"ro": True}}}}
         device.notify()
+        expected.append(call("DRY", {"powerEnabled": True}))
+
+    def confirm(payload: dict) -> None:
+        """Simulate a delayed device report instead of echoing the requested state."""
+        device.data.reported.update(payload)
+        device.data.metadata = {}
+        device.notify()
+
+    async def publish(serial: str, payload: dict) -> None:
+        """Only accept one field at a time and send the confirmation separately."""
+        assert len(payload) == 1
+        asyncio.get_running_loop().call_soon(confirm, payload)
+
+    device.session.client.async_set_desired.side_effect = publish
     clock.return_value = 1103
     await resume(None)
-    device.data.reported.update(powerEnabled=True, opMode="auto")
+    expected.append(call("DRY", {"opMode": "auto"}))
+    assert device.data.reported["opMode"] == "auto"
+    assert device.data.reported["powerEnabled"] is True
+    assert device.data.reported["humiditySetpoint"] == 55
     device.data.sensor.update(relHumidity=55, idleState=True)
     device.notify()
     await resume(None)
-    device.session.client.async_set_desired.assert_awaited_once_with(
-        "DRY", {"powerEnabled": True, "opMode": "auto"}
-    )
-    device.async_request_refresh.assert_awaited_once()
+    assert device.session.client.async_set_desired.await_args_list == expected
     clock.schedule.assert_called_once()
 
 
@@ -96,6 +116,9 @@ async def test_cancel_or_replace(
     await old(None)
     device.session.client.async_set_desired.assert_not_awaited()
     if change.get("laundryModeTimestamp") == 1400:
+        device.session.client.async_set_desired.side_effect = lambda serial, payload: (
+            device.data.reported.update(payload)
+        )
         clock.return_value = 1403
         await clock.schedule.call_args.args[2](None)
         device.session.client.async_set_desired.assert_awaited_once()
@@ -129,6 +152,7 @@ async def test_no_unintended_power_on(
     elif case == "unsupported":
         device.data.metadata = {"shadows": {"state": {"opMode": {"enum": ["laundry"]}}}}
     elif case == "read_only":
+        device.data.reported["powerEnabled"] = False
         device.data.metadata = {"shadows": {"state": {"powerEnabled": {"ro": True}}}}
     elif case == "already_auto":
         device.data.reported["opMode"] = "auto"
@@ -152,3 +176,39 @@ async def test_restored_preference(
         await entity.async_added_to_hass()
     assert entity.is_on
     assert clock.schedule.called == (deadline > 1000)
+
+
+async def test_missing_power_confirmation(
+    preference: LaundryAutoSwitch,
+    device: CoordinatorStub,
+    clock: Mock,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Never blindly change mode or repeat power when the device stays off."""
+    await preference.async_turn_on()
+    clock.return_value = 1103
+    device.data.reported.update(powerEnabled=False, laundryModeTimestamp=0)
+    device.notify()
+    with patch("custom_components.bosch_dry.switch._CONFIRM_TIMEOUT", 0):
+        await clock.schedule.call_args.args[2](None)
+    assert "confirm power" in caplog.text
+    device.session.client.async_set_desired.assert_awaited_once_with(
+        "DRY", {"powerEnabled": True}
+    )
+
+
+async def test_cancel_during_power_confirmation(
+    preference: LaundryAutoSwitch, device: CoordinatorStub, clock: Mock
+) -> None:
+    """Disabling the preference while waiting for power prevents the second write."""
+    await preference.async_turn_on()
+    clock.return_value = 1103
+    device.data.reported["powerEnabled"] = False
+    device.notify()
+    task = asyncio.create_task(clock.schedule.call_args.args[2](None))
+    await asyncio.sleep(0)
+    await preference.async_turn_off()
+    await task
+    device.session.client.async_set_desired.assert_awaited_once_with(
+        "DRY", {"powerEnabled": True}
+    )

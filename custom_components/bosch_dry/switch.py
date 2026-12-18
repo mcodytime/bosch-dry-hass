@@ -1,5 +1,6 @@
 """Bosch Dry device controls and the local laundry timer preference."""
 
+import asyncio
 from collections.abc import Callable
 from datetime import datetime
 from functools import partial
@@ -24,6 +25,7 @@ _LOGGER = logging.getLogger(__name__)
 # Allow the firmware to finish switching off before sending a single Auto command.
 _SHUTDOWN_DELAY = 3
 _MAX_LATENESS = 30
+_CONFIRM_TIMEOUT = 8
 
 PARALLEL_UPDATES = 1
 
@@ -83,6 +85,7 @@ class LaundryAutoSwitch(DryControl, SwitchEntity, RestoreEntity):
         """Keep the pending deadline local to this device."""
         super().__init__(coordinator, "auto_after_laundry")
         self._deadline: int | None = None
+        self._report_received = asyncio.Event()
         self._cancel: Callable[[], None] | None = None
 
     async def async_added_to_hass(self) -> None:
@@ -107,12 +110,14 @@ class LaundryAutoSwitch(DryControl, SwitchEntity, RestoreEntity):
     def _handle_coordinator_update(self) -> None:
         """Track changes to the confirmed timer, mode and power."""
         self._sync_deadline()
+        self._report_received.set()
         super()._handle_coordinator_update()
 
     @callback
     def _disarm(self) -> None:
         """Invalidate the pending action even if its callback already started."""
         self._deadline = None
+        self._report_received.set()
         if self._cancel is not None:
             self._cancel()
             self._cancel = None
@@ -134,10 +139,21 @@ class LaundryAutoSwitch(DryControl, SwitchEntity, RestoreEntity):
     @callback
     def _sync_deadline(self) -> None:
         """Cancel early stops and follow confirmed replacements without polling."""
-        if self._deadline is not None and self._can_resume(self._deadline):
-            return
         end = self._reported.get(LAUNDRY_TIMER)
         now = time()
+        if self._deadline is not None:
+            # Tolerate small clock differences only for a reported shutdown.
+            # Clearing the timer while still running means continuous drying.
+            early_shutdown = (
+                0 < self._deadline - now <= _SHUTDOWN_DELAY
+                and self.is_on
+                and self.available
+                and self._reported.get("powerEnabled") is False
+                and self._reported.get("opMode") == "laundry"
+                and end in (None, 0, self._deadline)
+            )
+            if early_shutdown or self._can_resume(self._deadline):
+                return
         if not (
             self.is_on
             and self.available
@@ -149,33 +165,78 @@ class LaundryAutoSwitch(DryControl, SwitchEntity, RestoreEntity):
             self._disarm()
         elif end != self._deadline:
             self._disarm()
+            _LOGGER.debug(
+                "Scheduled return to Auto after the confirmed laundry deadline"
+            )
             self._deadline = end
             self._cancel = async_call_later(
                 self.hass, end - now + _SHUTDOWN_DELAY, partial(self._resume_auto, end)
             )
 
+    async def _wait_for_report(
+        self, deadline: int, confirmed: Callable[[], bool]
+    ) -> bool:
+        """Wait for a device report, stopping if the user or device cancels the cycle."""
+        async with asyncio.timeout(_CONFIRM_TIMEOUT):
+            while self._can_resume(deadline):
+                if confirmed():
+                    return True
+                self._report_received.clear()
+                await self._report_received.wait()
+        return False
+
     async def _resume_auto(self, deadline: int, now: datetime) -> None:
-        """Send one power and mode update, leaving humidity regulation to Bosch."""
-        if self._deadline != deadline:
+        """Power on if needed, then select Auto once the device accepts mode changes."""
+        if self._deadline != deadline or time() < deadline:
             return
         self._cancel = None
 
-        def still_requested() -> bool:
-            """Recheck the device and preference after any broker reconnect."""
-            return self._can_resume(deadline) and not (
+        def powered() -> bool:
+            """Check the confirmed power state, including shutdown at timer expiry."""
+            return self._reported.get("powerEnabled") is True
+
+        def mode_ready() -> bool:
+            """Allow the firmware to unlock mode selection after powering up."""
+            mode = self._metadata.get("opMode")
+            return powered() and (
                 self._reported.get("opMode") == "auto"
-                and self._reported.get("powerEnabled")
+                or not isinstance(mode, dict)
+                or mode.get("ro") is not True
             )
 
+        def in_auto() -> bool:
+            """Require confirmation of both power and the selected mode."""
+            return powered() and self._reported.get("opMode") == "auto"
+
+        step = "power on"
         try:
-            if still_requested():
+            if not self._can_resume(deadline) or in_auto():
+                return
+            if not powered():
                 await self._async_set(
-                    {"opMode": "auto", "powerEnabled": True},
-                    still_requested=still_requested,
+                    {"powerEnabled": True},
+                    still_requested=lambda: (
+                        self._can_resume(deadline) and not powered()
+                    ),
                 )
-        except HomeAssistantError as error:
+            step = "confirm power and mode availability"
+            if not await self._wait_for_report(deadline, mode_ready) or in_auto():
+                return
+            step = "select Auto"
+            await self._async_set(
+                {"opMode": "auto"},
+                still_requested=lambda: (
+                    self._can_resume(deadline) and mode_ready() and not in_auto()
+                ),
+            )
+            step = "confirm Auto"
+            if await self._wait_for_report(deadline, in_auto):
+                _LOGGER.debug("Device confirmed Auto after laundry")
+        except (HomeAssistantError, TimeoutError) as error:
             _LOGGER.warning(
-                "Could not resume Auto after laundry (%s)", type(error).__name__
+                "Could not resume Auto after laundry during %s (%s)",
+                step,
+                type(error).__name__,
             )
         finally:
             if self._deadline == deadline:

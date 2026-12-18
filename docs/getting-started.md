@@ -152,15 +152,18 @@ This per-device switch is off by default. Home Assistant remembers the setting
 and can resume tracking a running timer after a restart. The dashboard can be
 closed. Home Assistant must be running and connected at expiry.
 
-Three seconds after the confirmed deadline, Home Assistant sends one command
-to turn the device on in Auto, even if the timer switched it off. This leaves
-the target humidity unchanged. Bosch controls when to stop or resume drying.
-Home Assistant does not repeatedly turn the device on.
+Three seconds after the confirmed deadline, Home Assistant turns the device
+on if needed. It waits for power and mode availability before selecting Auto,
+then checks the reported mode. Each confirmation has an eight-second timeout.
+A timeout logs the failed step without repeating the power command. If the
+device stays in Laundry, check its mode and the Home Assistant logs.
+The humidity target stays unchanged. Bosch controls when to stop or resume drying.
 
-A manual stop or mode change reported before expiry cancels the pending
-action. Switching to continuous drying cancels it too. The device does not
-report why it switched off, so a stop reported at expiry can be mistaken
-for timer shutdown. Disable the switch to prevent an automatic restart.
+A manual stop before the last three seconds, a change to Night or a switch
+to continuous drying before expiry cancels the action. The device does not
+report why it switched off. To allow for clock differences, a shutdown in
+the last three seconds can be treated as timer expiry. Disable the switch
+before stopping the device near the deadline to prevent an automatic restart.
 Missed deadlines are not replayed after a restart.
 
 ### Set the timer from an automation
