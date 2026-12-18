@@ -1,5 +1,9 @@
 # Bosch Dry changelog
 
+## 0.4.1 (2026-12-18)
+
+- Fix the return to Auto after a laundry timer switches the dehumidifier off (#10)
+
 ## 0.4.0 (2026-12-18)
 
 - Show remaining laundry time on both dashboard cards and optionally return to Auto when the timer ends (#9)
