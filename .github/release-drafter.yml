@@ -1,0 +1,30 @@
+tag-prefix: v
+tag-template: 'v$RESOLVED_VERSION'
+template: '$CHANGES'
+change-template: '- $CHANGE_TITLE ($CHANGE_REFERENCE)'
+change-title-escapes: '\<*_&'
+categories:
+  - type: pre-include
+    when:
+      labels: [breaking-change, feature, bugfix]
+  # An invalid PR must stop publication, even when other PRs are valid.
+  - title: Conflicting release labels
+    when:
+      - {labels: [breaking-change, feature], labels-mode: all}
+      - {labels: [breaking-change, bugfix], labels-mode: all}
+      - {labels: [breaking-change, documentation], labels-mode: all}
+      - {labels: [feature, bugfix], labels-mode: all}
+      - {labels: [feature, documentation], labels-mode: all}
+      - {labels: [bugfix, documentation], labels-mode: all}
+  - type: version-resolver
+    semver-increment: major
+    when:
+      label: breaking-change
+  - type: version-resolver
+    semver-increment: minor
+    when:
+      label: feature
+  - type: version-resolver
+    semver-increment: patch
+    when:
+      label: bugfix

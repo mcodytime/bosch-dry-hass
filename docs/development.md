@@ -23,6 +23,26 @@ The generated site is in `docs/_build/html/`. The `sphinx.ext.autodoc`
 reference reads current integration docstrings, so code documentation is
 regenerated each time the site is built.
 
+## Python checks
+
+Pre-commit installs Ruff in an isolated environment. The commit hook checks
+staged Python files. GitHub Actions checks all tracked files on pushes and
+pull requests. Run individual checks locally with these commands:
+
+```shell
+pre-commit run ruff-check --all-files
+pre-commit run ruff-format --all-files
+pre-commit run mypy --all-files
+```
+
+Ruff checks common errors and style issues (E, F and W), missing docstrings
+on public definitions (D1) and empty docstrings (D419). Keep private helpers
+and nested callbacks documented when adding or changing them. Ruff does not
+enforce missing docstrings on every private or nested definition.
+
+Ruff format applies the formatting settings in `pyproject.toml`. Review and
+stage any formatting changes before committing. Mypy checks integration types.
+
 ## Secret scanning
 
 Pre-commit runs Yelp's `detect-secrets` hook and checks for private keys. The
@@ -42,9 +62,10 @@ it at the service that issued it.
 
 ## Snyk dependency scanning
 
-The GitHub Actions pipeline runs Snyk against the Python development, test, and
-documentation requirements. High and critical findings in the development and
-documentation dependencies fail the workflow. The test-environment scan is
+The GitHub Actions pipeline scans release tools in a separate virtual environment
+so Home Assistant's dependency pins cannot affect the release scan. High and
+critical findings in development, documentation or release dependencies fail
+the workflow. The test-environment scan is
 report-only because `pytest-homeassistant` installs Home Assistant and its
 host dependencies, which are not shipped with this integration. Findings
 remain visible in the Actions log so they can be revisited when the upstream
@@ -60,12 +81,16 @@ does not pass repository secrets to workflows triggered by pull requests from
 forks, so Snyk is skipped for those runs as well.
 
 To run a scan locally, install the [Snyk CLI](https://docs.snyk.io/developer-tools/snyk-cli)
-and authenticate it, then scan each requirements file:
+and authenticate it. From the development environment, run:
 
 ```shell
 snyk test --file=requirements_dev.txt --package-manager=pip --severity-threshold=high
 snyk test --file=requirements_test.txt --package-manager=pip --severity-threshold=high
 snyk test --file=requirements_docs.txt --package-manager=pip --severity-threshold=high
+
+python -m venv .venv-release
+.venv-release/bin/python -m pip install -r requirements_release.txt
+snyk test --file=requirements_release.txt --package-manager=pip --severity-threshold=high --command=.venv-release/bin/python
 ```
 
 Keep the token in an environment variable or an approved local secret manager;

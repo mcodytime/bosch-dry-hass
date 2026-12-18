@@ -5,15 +5,33 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    groups:
+      workflow-actions:
+        patterns: ["*"]
+        update-types: [minor, patch]
 
   - package-ecosystem: pre-commit
     directory: /
     schedule:
       interval: weekly
       day: monday
+    groups:
+      quality-hooks:
+        patterns: ["*"]
+        update-types: [minor, patch]
 
   - package-ecosystem: pip
     directory: /
     schedule:
       interval: weekly
       day: monday
+    groups:
+      release-tools:
+        patterns: ["bump-my-version", "httpx2"]
+        update-types: [minor, patch]
+      documentation:
+        patterns: ["sphinx", "myst-parser", "furo"]
+        update-types: [minor, patch]
+      test-tools:
+        patterns: ["pytest", "pytest-homeassistant"]
+        update-types: [minor, patch]

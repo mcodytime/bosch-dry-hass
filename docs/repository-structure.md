@@ -10,6 +10,7 @@ aus `custom_components/<domain>`; hier ist die Domain `bosch_dry`.
 .
 ├── .github/
 │   ├── dependabot.yml
+│   ├── release-drafter.yml
 │   └── workflows/validate.yml
 ├── assets/bosch-dry.svg
 ├── custom_components/bosch_dry/
@@ -35,7 +36,6 @@ aus `custom_components/<domain>`; hier ist die Domain `bosch_dry`.
 ├── docs/repository-structure.md
 ├── tests/
 ├── .editorconfig
-├── .flake8
 ├── .gitignore
 ├── .pre-commit-config.yaml
 ├── CONTRIBUTING.md
@@ -45,6 +45,7 @@ aus `custom_components/<domain>`; hier ist die Domain `bosch_dry`.
 ├── pyproject.toml
 ├── README.md
 ├── requirements_dev.txt
+├── requirements_release.txt
 └── requirements_test.txt
 ```
 
@@ -101,6 +102,7 @@ Python-Paket; `conftest.py` stellt gemeinsame Testobjekte und Fixtures bereit.
 - `test_bacon.py`: Erkennung unterstützter Modelle und Auslesen von Metadaten.
 - `test_entities.py`: Entitätserstellung, Sensorwerte und Ausschluss anderer
   Modelle.
+- `test_release.py` prüft die Versionsangaben und Lizenzdateien.
 - `test_humidifier.py`: Zustände, Betriebsmodi und Prüfung von Steuerbefehlen.
 
 ## Entwicklung und Veröffentlichung
@@ -108,10 +110,16 @@ Python-Paket; `conftest.py` stellt gemeinsame Testobjekte und Fixtures bereit.
 - `.github/workflows/validate.yml` führt Pre-Commit, Tests, Hassfest und HACS-
   Validierung in GitHub Actions aus. `.github/dependabot.yml` prüft regelmäßig
   Workflow-Actions, Pre-Commit-Hooks und Python-Abhängigkeiten auf Updates.
+  Dependabot bündelt montags kleinere Versionsupdates je Bereich (Actions,
+  Hooks, Release-Tools, Dokumentation und Tests). Große Versionssprünge
+  und Änderungen an `homecom_alt` bleiben einzeln prüfbar.
+- `.github/release-drafter.yml` legt fest, welche PR-Labels die nächste
+  Version bestimmen. Bump My Version aus `requirements_release.txt` aktualisiert
+  die Versionsangaben. Git Archive und die GitHub CLI erstellen das ZIP und
+  veröffentlichen den Release.
 - `.pre-commit-config.yaml` listet die lokalen Hooks für Syntax, Dateien,
   Formatierung, Linting und Typprüfung auf.
-- `.flake8` konfiguriert Flake8. `pyproject.toml` konfiguriert Python-Version,
-  Black, Mypy und pytest.
+- `pyproject.toml` konfiguriert die Python-Version, Ruff, mypy und pytest.
 - `requirements_dev.txt` und `requirements_test.txt` listen Werkzeuge und
   Testabhängigkeiten für die lokale Entwicklung auf.
 - `.editorconfig` vereinheitlicht Editor-Einstellungen; `.gitignore` schließt

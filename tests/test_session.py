@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, Mock, call, patch
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -78,17 +79,6 @@ async def test_start_creates_token_manager_and_connects(hass: HomeAssistant) -> 
     assert session.token_manager is token_manager
 
 
-async def test_stop_disconnects_only_once(hass: HomeAssistant) -> None:
-    """Disconnect cleanly and make repeated unload callbacks safe."""
-    session, _entry, client = make_session(hass)
-
-    await session.async_stop()
-    await session.async_stop()
-
-    client.async_disconnect.assert_awaited_once()
-    client.restrict_to_serials.assert_called_once_with(set())
-
-
 async def test_ensure_connected_skips_refresh_when_token_is_fresh(
     hass: HomeAssistant,
 ) -> None:
@@ -107,10 +97,12 @@ async def test_ensure_connected_skips_refresh_when_token_is_fresh(
     session.token_manager.get_token.assert_not_awaited()
 
 
+@pytest.mark.parametrize("offline", [False, True])
 async def test_ensure_connected_refreshes_near_expiry_token(
     hass: HomeAssistant,
+    offline: bool,
 ) -> None:
-    """Rotate an expiring access token before reconnecting the broker."""
+    """Persist rotated tokens even if the broker is unreachable."""
     session, entry, client = make_session(hass)
     session.token_manager = SimpleNamespace(
         token="rotated-token",
@@ -120,9 +112,14 @@ async def test_ensure_connected_refreshes_near_expiry_token(
     client.is_connected = True
     client.token_expires_at = datetime.now(timezone.utc) + timedelta(minutes=5)
 
-    with patch(
-        "custom_components.bosch_dry.session.account_subject",
-        return_value="rotated-subject",
+    if offline:
+        client.async_connect.side_effect = ApiError("offline")
+    with (
+        patch(
+            "custom_components.bosch_dry.session.account_subject",
+            return_value="rotated-subject",
+        ),
+        pytest.raises(ApiError, match="offline") if offline else nullcontext(),
     ):
         await session.async_ensure_connected()
 
@@ -170,7 +167,10 @@ async def test_mqtt_authorization_failure_refreshes_and_retries(
         await session._async_connect("old-token")
 
     token_manager.get_token.assert_awaited_once_with(force=True)
-    assert client.async_connect.await_args_list[1].args == ("new-token", "same-subject")
+    assert client.async_connect.await_args_list == [
+        call("old-token", "same-subject"),
+        call("new-token", "same-subject"),
+    ]
     assert entry.data[CONF_TOKEN] == "new-token"
     assert entry.data[CONF_REFRESH_TOKEN] == "new-refresh-token"
 
@@ -264,22 +264,30 @@ async def test_stopped_session_never_reconnects(hass: HomeAssistant) -> None:
     session, _entry, client = make_session(hass)
     session.token_manager = SimpleNamespace(get_token=AsyncMock())
     await session.async_stop()
+    await session.async_stop()
+    client.async_disconnect.assert_awaited_once()
+    client.restrict_to_serials.assert_called_once_with(set())
     with pytest.raises(ApiError, match="closed"):
         await session.async_ensure_connected()
     session.token_manager.get_token.assert_not_awaited()
     client.async_connect.assert_not_awaited()
 
 
-async def test_rotation_cannot_swap_accounts(hass: HomeAssistant) -> None:
-    """Reject a changed account before persisting either rotated credential."""
+@pytest.mark.parametrize(
+    "subject,refresh", [("other", "replacement"), ("original", None)]
+)
+async def test_invalid_rotation(
+    hass: HomeAssistant, subject: str, refresh: str | None
+) -> None:
+    """Reject account changes or missing refresh tokens before saving either credential."""
     session, entry, client = make_session(hass)
     session.token_manager = SimpleNamespace(
-        token="other", refresh_token="replacement", get_token=AsyncMock()
+        token="new-token", refresh_token=refresh, get_token=AsyncMock()
     )
     with (
         patch(
             "custom_components.bosch_dry.session.account_subject",
-            side_effect=lambda token: token,
+            side_effect=["original", subject],
         ),
         pytest.raises(ConfigEntryAuthFailed),
     ):
@@ -340,21 +348,37 @@ async def test_invalid_region_rejected_before_connection(
         BaconSession(hass, entry)
 
 
-def test_timer_metadata_survives_cache_filter() -> None:
-    """Retain second-based constraints, including the full unsigned timestamp."""
+def test_malformed_messages_preserve_cached_readings() -> None:
+    """Invalid topic payloads must not erase the last usable device data."""
     client = BoschDryMqttClient("test")
-    client.restrict_to_serials({"DRY-1"})
+    client.restrict_to_serials({"A"})
+    for channel, data in {
+        "info": {"online": True},
+        "sensor": {"items": [{"relHumidity": 45}]},
+        "meta": {"shadows": {"state": {"powerEnabled": {"ro": True}}}},
+    }.items():
+        topic = ParsedTopic("A", "topics", channel)
+        client._cache_raw(topic, data)
+        client._cache_raw(topic, None)
+        client._cache_raw(topic, {})
+    assert client.get_info("A") == {"online": True}
+    assert client.get_sensor("A") == {"relHumidity": 45}
+    assert client.get_metadata("A")["shadows"]["state"]["powerEnabled"] == {"ro": True}
+
+
+def test_capability_limits_use_device_units() -> None:
+    """Keep full timestamp limits but reject invalid percentages and boolean steps."""
+    client = BoschDryMqttClient("test")
+    client.restrict_to_serials({"A"})
     limits = {"min": 0, "max": 4294967295, "step": 3600, "ro": False}
-    client._cache_raw(
-        ParsedTopic("DRY-1", "topics", "meta"),
-        {
-            "shadows": {
-                "state": {"laundryModeTimestamp": {**limits, "private": "discard"}}
-            }
-        },
-    )
-    assert client.get_metadata("DRY-1") == {
-        "shadows": {"state": {"laundryModeTimestamp": limits}}
+    state = {
+        "laundryModeTimestamp": {**limits, "private": "discard"},
+        "humiditySetpoint": {"min": -1, "max": 101, "step": True, "ro": False},
+    }
+    client._cache_raw(ParsedTopic("A", "topics", "meta"), {"shadows": {"state": state}})
+    assert client.get_metadata("A")["shadows"]["state"] == {
+        "laundryModeTimestamp": limits,
+        "humiditySetpoint": {"ro": False},
     }
 
 

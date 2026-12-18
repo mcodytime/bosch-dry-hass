@@ -1,119 +1,127 @@
-"""Test release policy and the Git transaction without contacting GitHub."""
+"""Check the version and license files shipped with a Bosch Dry release."""
 
 import json
+import subprocess
+import tomllib
+from itertools import combinations
 from pathlib import Path
-from zipfile import ZipFile
 
 import pytest
+import yaml
 
-from scripts import release
-
-
-@pytest.mark.parametrize(
-    "label,expected",
-    [
-        ("bugfix", "0.2.10"),
-        ("feature", "0.3.0"),
-        ("breaking-change", "1.0.0"),
-        ("documentation", None),
-        ("dependencies", None),
-    ],
-)
-def test_version(label, expected):
-    assert release.next_version("0.2.9", [label]) == expected
-
-
-def test_conflicting_labels():
-    with pytest.raises(ValueError):
-        release.next_version("0.2.0", ["feature", "bugfix"])
+ROOT = Path(__file__).resolve().parents[1]
+INTEGRATION = ROOT / "custom_components/bosch_dry"
 
 
 @pytest.mark.parametrize("filename", ["LICENSE", "NOTICE"])
-def test_installed_notices_match_repository(filename):
+def test_installed_notices_match_repository(filename: str) -> None:
     """HACS and manual copies only include the integration directory."""
-    original = Path(filename).read_bytes()
+    original = (ROOT / filename).read_bytes()
     assert original.strip()
-    assert (release.MANIFEST.parent / filename).read_bytes() == original
+    assert (INTEGRATION / filename).read_bytes() == original
 
 
-def test_release_retry(tmp_path, monkeypatch):
-    """Use a local bare remote and simulate a failed GitHub upload."""
-    git = release.git
-    remote = tmp_path / "remote.git"
-    monkeypatch.chdir(tmp_path)
-    git("init", "--bare", str(remote))
-    git("init", "-b", "main", "source")
-    monkeypatch.chdir(tmp_path / "source")
-    git("remote", "add", "origin", str(remote))
-    git("config", "user.name", "Test")
-    git("config", "user.email", "test@example.org")
-    release.MANIFEST.parent.mkdir(parents=True)
-    release.MANIFEST.write_text('{"version":"0.2.0"}')
-    release.CHANGELOG.write_text("# Changelog\n\n## 0.2.0\n")
-    for path, key in release.VERSIONS.items():
-        path.parent.mkdir(exist_ok=True)
-        path.write_text(f'{key} = "0.2.0"\n')
-    for file in ("LICENSE", "NOTICE"):
-        Path(file).write_text(file)
-        (release.MANIFEST.parent / file).write_text(file)
-    git("add", ".")
-    git("commit", "-m", "Base")
-    git("tag", "v0.2.0")
-    git("commit", "--allow-empty", "-m", "Setup automation")
-    setup = git("rev-parse", "HEAD")
-    git("commit", "--allow-empty", "-m", "New cards")
-    sha = git("rev-parse", "HEAD")
-    git("push", "origin", "main", "--tags")
-    monkeypatch.setenv("GITHUB_SHA", sha)
-    monkeypatch.setenv("GITHUB_REPOSITORY", "test/demo")
-    real = release.run
-    uploads = []
-    latest = "v0.2.0"
+def test_release_versions_agree() -> None:
+    """Catch version drift before the release job touches the repository."""
+    version = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
+    assert json.loads((INTEGRATION / "manifest.json").read_text())["version"] == version
+    assert f'release = "{version}"' in (ROOT / "docs/conf.py").read_text().splitlines()
+    changelog = (ROOT / "CHANGELOG.md").read_text()
+    assert changelog.splitlines()[2].startswith(f"## {version} (")
 
-    def fake(*args):
-        nonlocal latest
-        if args[0] == "git":
-            return real(*args)
-        if args[1] == "api":
-            commit = args[2].split("/")[-2]
-            label = "documentation" if commit == setup else "feature"
-            return json.dumps(
-                [
-                    {
-                        "merged_at": "today",
-                        "base": {"ref": "main"},
-                        "merge_commit_sha": commit,
-                        "number": 5,
-                        "title": "New cards",
-                        "labels": [{"name": label}],
-                    }
-                ]
-            )
-        if args[2] == "view":
-            return latest
-        assert args[2:4] == ("create", "v0.3.0")
-        with ZipFile(args[-1]) as archive:
-            assert (
-                json.loads(archive.read("bosch_dry/manifest.json"))["version"]
-                == "0.3.0"
-            )
-            for filename in ("LICENSE", "NOTICE"):
-                member = f"bosch_dry/{filename}"
-                assert archive.namelist().count(member) == 1
-                assert archive.read(member) == Path(filename).read_bytes()
-        uploads.append(Path(args[-2]).read_text())
-        if len(uploads) == 1:
-            raise ConnectionError
-        latest = args[3]
 
-    monkeypatch.setattr(release, "run", fake)
-    with pytest.raises(ConnectionError):
-        release.main()
-    assert git("rev-parse", "origin/main") == git("rev-parse", "v0.3.0")
-    for path, key in release.VERSIONS.items():
-        assert path.read_text().strip() == f'{key} = "0.3.0"'
-    git("checkout", "--detach", sha)
-    release.main()
-    release.main()
-    assert uploads == ["- New cards (#5)\n"] * 2
-    assert git("tag").splitlines() == ["v0.2.0", "v0.3.0"]
+def test_release_labels() -> None:
+    """Only release labels bump versions, and all conflicting pairs must block publication."""
+    config = yaml.safe_load((ROOT / ".github/release-drafter.yml").read_text())
+    rules = config["categories"]
+    increments = {
+        rule["when"]["label"]: rule["semver-increment"]
+        for rule in rules
+        if rule.get("type") == "version-resolver"
+    }
+    assert increments == {
+        "breaking-change": "major",
+        "feature": "minor",
+        "bugfix": "patch",
+    }
+    include = next(rule for rule in rules if rule.get("type") == "pre-include")
+    assert set(include["when"]["labels"]) == increments.keys()
+    conflicts = next(
+        rule for rule in rules if rule.get("title") == "Conflicting release labels"
+    )
+    labels = [*increments, "documentation"]
+    assert {
+        frozenset(rule["labels"])
+        for rule in conflicts["when"]
+        if rule["labels-mode"] == "all"
+    } == {frozenset(pair) for pair in combinations(labels, 2)}
+
+
+def test_release_retry(tmp_path: Path) -> None:
+    """Resume an interrupted draft upload and leave an already published tag untouched."""
+    workflow = yaml.safe_load((ROOT / ".github/workflows/validate.yml").read_text())
+    steps = workflow["jobs"]["release"]["steps"]
+    target = next(step["run"] for step in steps if step.get("id") == "target")
+    publish = next(step["run"] for step in steps if "TAG" in step.get("env", {}))
+    # Keep git local and replace the GitHub CLI with a recording test double.
+    setup = r"""
+    git init -q -b main
+    git config user.name Test
+    git config user.email test@example.org
+    git remote add origin .
+    mkdir -p custom_components/bosch_dry
+    echo '{"version":"1.0.0"}' > custom_components/bosch_dry/manifest.json
+    git add custom_components
+    git commit -qm base
+    git tag v1.0.0
+    git commit --allow-empty -qm feature
+    GITHUB_SHA=$(git rev-parse HEAD)
+    echo '## 1.1.0 (2026-01-01)' > CHANGELOG.md
+    echo 'New feature' >> CHANGELOG.md
+    git add CHANGELOG.md
+    git commit -qm 'Release v1.1.0'
+    git tag v1.1.0
+    git checkout -q --detach "$GITHUB_SHA"
+    gh() { echo v1.0.0; }
+    """
+    env = {
+        "RUNNER_TEMP": str(tmp_path),
+        "GITHUB_OUTPUT": str(tmp_path / "output"),
+        "HOME": str(tmp_path),
+    }
+    subprocess.run(["bash", "-ec", setup + target], cwd=tmp_path, env=env, check=True)
+    retry = (tmp_path / "output").read_text().strip()
+    assert retry == "retry=v1.1.0"
+    stub = r"""
+    gh() {
+        echo "$2" >> calls
+        case "$2" in
+            view) echo "$DRAFT" ;;
+            upload) test -s "$RUNNER_TEMP/bosch_dry.zip" && test "$FAIL" = no ;;
+            edit) echo "$*" > published ;;
+            *) exit 99 ;;
+        esac
+    }
+    """
+    for draft, fail in [("true", "yes"), ("true", "no"), ("false", "no")]:
+        result = subprocess.run(
+            ["bash", "-ec", stub + publish],
+            cwd=tmp_path,
+            env={
+                **env,
+                "TAG": retry.removeprefix("retry="),
+                "DRAFT": draft,
+                "FAIL": fail,
+            },
+        )
+        assert result.returncode == int(fail == "yes")
+    assert (tmp_path / "calls").read_text().splitlines() == [
+        "view",
+        "upload",
+        "view",
+        "upload",
+        "edit",
+        "view",
+    ]
+    assert "release edit v1.1.0 --draft=false" in (tmp_path / "published").read_text()
+    assert (tmp_path / "notes.md").read_text().strip() == "New feature"

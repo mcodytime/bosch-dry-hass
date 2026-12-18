@@ -111,33 +111,35 @@ def test_device_offline_makes_entity_unavailable(coordinator: CoordinatorStub) -
     assert BoschDryHumidifier(coordinator).available is False
 
 
-async def test_set_humidity_sends_value_and_refreshes_state(
-    coordinator: CoordinatorStub,
+@pytest.mark.parametrize(
+    "mode,desired",
+    [
+        ("auto", {"humiditySetpoint": 50}),
+        ("laundry", {"humiditySetpoint": 50, "opMode": "auto"}),
+    ],
+)
+async def test_set_humidity(
+    coordinator: CoordinatorStub, mode: str, desired: dict
 ) -> None:
-    """Send the target humidity and ask the coordinator for updated state."""
-    entity = BoschDryHumidifier(coordinator)
-
-    await entity.async_set_humidity(50)
-
+    """Switch out of laundry mode in the same write as the new humidity target."""
+    coordinator.data.reported["opMode"] = mode
+    coordinator.data.metadata["shadows"]["state"]["humiditySetpoint"]["ro"] = (
+        mode == "laundry"
+    )
+    await BoschDryHumidifier(coordinator).async_set_humidity(50)
     coordinator.session.client.async_set_desired.assert_awaited_once_with(
-        coordinator.serial, {"humiditySetpoint": 50}
+        coordinator.serial, desired
     )
     coordinator.async_request_refresh.assert_awaited_once()
 
 
-async def test_setting_humidity_in_laundry_switches_to_auto(
-    coordinator: CoordinatorStub,
-) -> None:
-    """Change to auto mode before sending a humidity target in laundry mode."""
+async def test_laundry_without_auto_mode(coordinator: CoordinatorStub) -> None:
+    """Never send an unsupported mode to change the target humidity."""
     coordinator.data.reported["opMode"] = "laundry"
-    coordinator.data.metadata["shadows"]["state"]["humiditySetpoint"]["ro"] = True
-    entity = BoschDryHumidifier(coordinator)
-
-    await entity.async_set_humidity(50)
-
-    coordinator.session.client.async_set_desired.assert_awaited_once_with(
-        coordinator.serial, {"humiditySetpoint": 50, "opMode": "auto"}
-    )
+    coordinator.data.metadata["shadows"]["state"]["opMode"]["enum"] = ["laundry"]
+    with pytest.raises(ServiceValidationError, match="laundry"):
+        await BoschDryHumidifier(coordinator).async_set_humidity(50)
+    coordinator.session.client.async_set_desired.assert_not_awaited()
 
 
 @pytest.mark.parametrize(
@@ -149,6 +151,7 @@ async def test_invalid_humidity_target_is_rejected(
     """Reject targets outside the range or off the device step size."""
     with pytest.raises(ServiceValidationError):
         await BoschDryHumidifier(coordinator).async_set_humidity(humidity)
+    coordinator.session.client.async_set_desired.assert_not_awaited()
 
 
 async def test_read_only_humidity_target_is_rejected(
@@ -159,29 +162,38 @@ async def test_read_only_humidity_target_is_rejected(
 
     with pytest.raises(ServiceValidationError, match="read-only"):
         await BoschDryHumidifier(coordinator).async_set_humidity(50)
+    coordinator.session.client.async_set_desired.assert_not_awaited()
 
 
 async def test_unsupported_mode_is_rejected(coordinator: CoordinatorStub) -> None:
     """Reject a mode that is missing from the device capability list."""
     with pytest.raises(ServiceValidationError, match="Unsupported mode"):
         await BoschDryHumidifier(coordinator).async_set_mode("fan")
+    coordinator.session.client.async_set_desired.assert_not_awaited()
 
 
-async def test_power_commands_send_desired_state(coordinator: CoordinatorStub) -> None:
-    """Map Home Assistant turn-on and turn-off calls to Bosch power commands."""
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_power_commands_send_desired_state(
+    coordinator: CoordinatorStub, enabled: bool
+) -> None:
+    """Send exactly one power command for each Home Assistant action."""
     entity = BoschDryHumidifier(coordinator)
-
-    await entity.async_turn_off()
-    await entity.async_turn_on()
-
-    assert coordinator.session.client.async_set_desired.await_args_list[0].args == (
-        coordinator.serial,
-        {"powerEnabled": False},
+    command = entity.async_turn_on if enabled else entity.async_turn_off
+    await command()
+    coordinator.session.client.async_set_desired.assert_awaited_once_with(
+        coordinator.serial, {"powerEnabled": enabled}
     )
-    assert coordinator.session.client.async_set_desired.await_args_list[1].args == (
-        coordinator.serial,
-        {"powerEnabled": True},
+
+
+async def test_mode_change_waits_for_confirmation(coordinator: CoordinatorStub) -> None:
+    """Keep the reported mode until Bosch confirms the requested change."""
+    entity = BoschDryHumidifier(coordinator)
+    await entity.async_set_mode("night")
+    coordinator.session.client.async_set_desired.assert_awaited_once_with(
+        coordinator.serial, {"opMode": "night"}
     )
+    coordinator.async_request_refresh.assert_awaited_once()
+    assert entity.mode == "auto"
 
 
 async def test_power_read_only_is_respected(coordinator: CoordinatorStub) -> None:
