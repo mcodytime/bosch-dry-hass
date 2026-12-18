@@ -39,7 +39,7 @@ def test_installed_notices_match_repository(filename):
 
 
 def test_release_retry(tmp_path, monkeypatch):
-    """Use a local bare remote and simulate a failed GitHub upload."""
+    """Skip documentation merges and retry a failed feature upload only once."""
     git = release.git
     remote = tmp_path / "remote.git"
     monkeypatch.chdir(tmp_path)
@@ -63,10 +63,9 @@ def test_release_retry(tmp_path, monkeypatch):
     git("tag", "v0.2.0")
     git("commit", "--allow-empty", "-m", "Setup automation")
     setup = git("rev-parse", "HEAD")
-    git("commit", "--allow-empty", "-m", "New cards")
-    sha = git("rev-parse", "HEAD")
+
     git("push", "origin", "main", "--tags")
-    monkeypatch.setenv("GITHUB_SHA", sha)
+    monkeypatch.setenv("GITHUB_SHA", setup)
     monkeypatch.setenv("GITHUB_REPOSITORY", "test/demo")
     real = release.run
     uploads = []
@@ -86,7 +85,7 @@ def test_release_retry(tmp_path, monkeypatch):
                         "merged_at": "today",
                         "base": {"ref": "main"},
                         "merge_commit_sha": commit,
-                        "number": 5,
+                        "number": 4 if commit == setup else 5,
                         "title": "New cards",
                         "labels": [{"name": label}],
                     }
@@ -110,6 +109,14 @@ def test_release_retry(tmp_path, monkeypatch):
         latest = args[3]
 
     monkeypatch.setattr(release, "run", fake)
+    release.main()
+    assert git("rev-parse", "HEAD") == setup
+    assert not uploads
+
+    git("commit", "--allow-empty", "-m", "New cards")
+    sha = git("rev-parse", "HEAD")
+    git("push", "origin", "main")
+    monkeypatch.setenv("GITHUB_SHA", sha)
     with pytest.raises(ConnectionError):
         release.main()
     assert git("rev-parse", "origin/main") == git("rev-parse", "v0.3.0")

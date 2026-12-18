@@ -41,6 +41,7 @@ async def test_platforms_add_entities_only_for_supported_models(
 
     await setup(None, entry, add_entities)
 
+    add_entities.assert_called_once()
     entities = add_entities.call_args.args[0]
     assert len(entities) == entity_count
     assert all(isinstance(entity, entity_type) for entity in entities)
@@ -74,11 +75,9 @@ async def test_platforms_add_late_identified_dry_models(
     assert not coordinator._listeners
 
 
-@pytest.mark.parametrize(("setup", "entity_count", "entity_type"), PLATFORM_CASES)
+@pytest.mark.parametrize("setup", [setup for setup, _, _ in PLATFORM_CASES])
 async def test_platforms_stop_watching_after_non_dry_model_is_identified(
     setup: Callable[..., Awaitable[None]],
-    entity_count: int,
-    entity_type: type[Any],
 ) -> None:
     """Stop periodic coordinator updates when a discovered model is unsupported."""
     coordinator = CoordinatorStub("LATE-CLIMATE")

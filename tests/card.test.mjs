@@ -1,4 +1,4 @@
-// Run with node --test tests/card.test.mjs. Only the HA/browser boundary is mocked.
+/** Exercise the real card code with simulated Home Assistant and browser APIs. */
 import test from "node:test";
 import assert from "node:assert/strict";
 
@@ -37,17 +37,28 @@ globalThis.window = {
 await import("../custom_components/bosch_dry/bosch-dry-card.js");
 const Card = elements.get("bosch-dry-card");
 
+/** Mount the requested dashboard card with the selected device. */
+async function mount(hass, device_id = "a", Component = Card) {
+  const card = new Component();
+  card.setConfig({ device_id });
+  card.hass = hass;
+  await card.connectedCallback();
+  return card;
+}
+
+/** Give both devices stable entity IDs independent of registry order. */
 function fixture() {
   const hass = { language: "de", devices: {}, entities: {}, states: {} };
   for (const id of ["a", "b"]) {
     hass.devices[id] = { name: "Dry " + id, model: "Dry 8000i" };
-    for (const [domain, key] of [
-      ["humidifier", "dehumidifier"], ["switch", "display"], ["switch", "child_lock"],
+    for (const [domain, key, alias] of [
+      ["humidifier", "dehumidifier", "dryer"], ["switch", "display", "screen"],
+      ["switch", "child_lock", "safety"],
       ["sensor", "room_temperature"], ["binary_sensor", "water_tank_full"],
       ["binary_sensor", "idle"], ["binary_sensor", "condensate_pump"],
       ["binary_sensor", "defrosting"],
     ]) {
-      const entity_id = domain + ".renamed_" + Object.keys(hass.entities).length;
+      const entity_id = domain + "." + id + "_" + (alias ?? key);
       hass.entities[entity_id] = {
         device_id: id, entity_id, translation_key: key, platform: "bosch_dry",
       };
@@ -56,6 +67,12 @@ function fixture() {
   }
   return hass;
 }
+
+test("report unavailable Home Assistant card helpers", async (t) => {
+  t.mock.method(window, "loadCardHelpers", async () => { throw Error("No card helpers"); });
+  const card = await mount(fixture());
+  assert.match(card.shadowRoot.textContent, /No card helpers/);
+});
 
 test("picker and editor persist a device ID, not a translated name", () => {
   const hass = fixture();
@@ -73,11 +90,9 @@ test("picker and editor persist a device ID, not a translated name", () => {
 test("use the native dial and only the selected device's controls and sensors", async () => {
   const hass = fixture();
   hass.devices.b.name_by_user = "Keller";
-  const card = new Card();
-  card.setConfig({ device_id: "b" });
-  card.hass = hass;
-  await card.connectedCallback();
+  const card = await mount(hass, "b");
   const mounted = card._card;
+  assert.equal(card.getCardSize(), 14);
   const dial = mounted.config;
   const details = card._status.config;
   assert.equal(dial.type, "humidifier");
@@ -104,10 +119,10 @@ test("avoid fallback to another device and pick up late switch states", async ()
   card.hass = hass;
   card.setConfig({ device_id: "missing" });
   assert.match(card.shadowRoot.textContent, /Kein Luftentfeuchter/);
-  delete hass.states["switch.renamed_1"];
+  delete hass.states["switch.a_screen"];
   card.setConfig({ device_id: "a" });
   assert.equal(card._controls.length, 2);
-  hass.states["switch.renamed_1"] = { state: "off" };
+  hass.states["switch.a_screen"] = { state: "off" };
   card.hass = hass;
   assert.equal(card._controls.length, 3);
 });
@@ -116,11 +131,8 @@ test("labeled controls switch only the requested entity and follow reported stat
   const hass = fixture();
   const calls = [];
   hass.callService = async (...args) => calls.push(args);
-  const card = new Card();
-  card.setConfig({ device_id: "a" });
-  card.hass = hass;
-  await card.connectedCallback();
-  const ids = ["humidifier.renamed_0", "switch.renamed_2", "switch.renamed_1"];
+  const card = await mount(hass);
+  const ids = ["humidifier.a_dryer", "switch.a_safety", "switch.a_screen"];
   for (const [i, control] of card._controls.entries()) {
     const { button } = control;
     assert.equal(button.children[0].icon, ["mdi:power", "mdi:human-child", "mdi:monitor"][i]);
@@ -153,10 +165,9 @@ test("labeled controls switch only the requested entity and follow reported stat
 });
 
 test("failed requests leave the reported state intact and allow retry", async () => {
-  const card = new Card();
-  card.setConfig({ device_id: "a" });
-  card.hass = { ...fixture(), language: "en", callService: async () => { throw Error(); } };
-  await card.connectedCallback();
+  const card = await mount({
+    ...fixture(), language: "en", callService: async () => { throw Error(); },
+  });
   const { button } = card._controls[2];
   await button.onclick();
   assert.equal(card._error.textContent, "Display could not be switched.");
@@ -167,17 +178,20 @@ test("failed requests leave the reported state intact and allow retry", async ()
 
 test("mode buttons follow device capabilities and confirmed mode", async () => {
   const hass = fixture();
-  const id = "humidifier.renamed_0";
+  const id = "humidifier.a_dryer";
   const attrs = { mode: "auto", available_modes: ["auto", "night", "laundry"] };
   hass.states[id].attributes = attrs;
   const calls = [];
   hass.callService = async (...args) => calls.push(args);
-  const card = new Card();
-  card.setConfig({ device_id: "a" });
-  card.hass = hass;
-  await card.connectedCallback();
+  const card = await mount(hass);
   const { buttons } = card._modes;
   assert.deepEqual([...buttons.values()].map(b => b.children[1]), ["Auto", "Nacht", "Wäsche"]);
+  hass.callService = async () => { throw Error(); };
+  await buttons.get("night").onclick();
+  assert.equal(buttons.get("auto")["aria-pressed"], "true");
+  assert.equal(buttons.get("night").disabled, false);
+  assert.match(card._error.textContent, /Betriebsmodus/);
+  hass.callService = async (...args) => calls.push(args);
   for (const mode of ["night", "laundry", "auto"]) {
     const button = buttons.get(mode);
     await button.onclick();
@@ -201,12 +215,9 @@ test("drop stale controls when a state disappears or the selected device changes
   const hass = fixture();
   const calls = [];
   hass.callService = async (...args) => calls.push(args);
-  const card = new Card();
-  card.setConfig({ device_id: "a" });
-  card.hass = hass;
-  await card.connectedCallback();
+  const card = await mount(hass);
   const previous = card._controls[2].button;
-  delete hass.states["switch.renamed_1"];
+  delete hass.states["switch.a_screen"];
   card.hass = hass;
   assert.equal(card._controls.length, 2);
   const oldPower = card._controls[0].button;
@@ -214,7 +225,7 @@ test("drop stale controls when a state disappears or the selected device changes
   await previous.onclick();
   await oldPower.onclick();
   assert.equal(calls.length, 0);
-  delete hass.states["humidifier.renamed_8"];
+  delete hass.states["humidifier.b_dryer"];
   card.hass = hass;
   assert.equal(card._card, null);
   assert.equal(card._controls.length, 0);
@@ -226,12 +237,9 @@ test("ignore mismatched domains and malformed mode lists", async () => {
     device_id: "a", entity_id: "sensor.wrong", translation_key: "display", platform: "bosch_dry",
   };
   hass.states["sensor.wrong"] = { state: "on" };
-  hass.states["humidifier.renamed_0"].attributes = { available_modes: "auto" };
-  const card = new Card();
-  card.setConfig({ device_id: "a" });
-  card.hass = hass;
-  await card.connectedCallback();
-  assert.equal(card._controls[2].entity, "switch.renamed_1");
+  hass.states["humidifier.a_dryer"].attributes = { available_modes: "auto" };
+  const card = await mount(hass);
+  assert.equal(card._controls[2].entity, "switch.a_screen");
   assert.ok(card._modes.group.hidden);
 });
 
@@ -239,18 +247,17 @@ test("the two cards mount independently and status works without a dial", async 
   const hass = fixture();
   const Control = elements.get("bosch-dry-control-card");
   const Status = elements.get("bosch-dry-status-card");
-  const control = new Control();
-  control.setConfig({ device_id: "b" });
-  control.hass = hass;
-  await control.connectedCallback();
-  assert.equal(control._card.config.entity, "humidifier.renamed_8");
+  const control = await mount(hass, "b", Control);
+  assert.equal(control._card.config.entity, "humidifier.b_dryer");
   assert.equal(control._status, null);
-  delete hass.states["humidifier.renamed_0"];
+  assert.equal(control.getCardSize(), 9);
+  delete hass.states["humidifier.a_dryer"];
   hass.entities["sensor.humidity"] = {
     platform: "bosch_dry", device_id: "a", entity_id: "sensor.humidity", translation_key: "humidity",
   };
   hass.states["sensor.humidity"] = { state: "45" };
   const status = new Status();
+  assert.equal(status.getCardSize(), 6);
   status.setConfig(Status.getStubConfig(hass));
   status.hass = hass;
   await status.connectedCallback();
@@ -258,6 +265,7 @@ test("the two cards mount independently and status works without a dial", async 
   assert.equal(status._controls.length, 0);
   assert.equal(status._status.config.title, "Dry a");
   assert.equal(status._status.config.entities.length, 6);
+  assert.equal(status.getCardSize(), 7);
   assert.equal(status._status.hass, hass);
   assert.ok(status._status.config.entities.every(row => hass.entities[row.entity].device_id === "a"));
   const editor = Status.getConfigElement();
@@ -268,22 +276,20 @@ test("the two cards mount independently and status works without a dial", async 
 
 test("laundry timer uses whole hours, explicit continuous mode and confirmed end time", async () => {
   const hass = fixture();
-  const entity_id = "humidifier.renamed_0";
+  const entity_id = "humidifier.a_dryer";
   const attrs = { mode: "auto", available_modes: ["auto", "laundry"], laundry_timer_end: 0, laundry_timer_writable: true };
   hass.states[entity_id].attributes = attrs;
   hass.config = { time_zone: "Europe/Berlin" };
   const calls = [];
   hass.callService = async (...args) => calls.push(args);
   const Control = elements.get("bosch-dry-control-card");
-  const card = new Control();
-  card.setConfig({ device_id: "a" });
-  card.hass = hass;
-  await card.connectedCallback();
+  const card = await mount(hass, "a", Control);
   const timer = card._timer;
   assert.equal(timer.group.hidden, true);
   attrs.mode = "laundry";
   card.hass = hass;
   assert.equal(timer.group.hidden, false);
+  assert.equal(card.getCardSize(), 11);
   assert.equal(timer.summary.textContent, "Dauerbetrieb");
   for (const value of ["", "0", "-1", "1.5"]) {
     timer.input.value = value;
@@ -294,6 +300,12 @@ test("laundry timer uses whole hours, explicit continuous mode and confirmed end
   assert.equal(calls.length, 0);
   timer.input.value = "3";
   timer.input.oninput();
+  hass.callService = async () => { throw Error(); };
+  await timer.apply.onclick();
+  assert.match(card._error.textContent, /Laufzeit/);
+  assert.equal(timer.apply.disabled, false);
+  assert.equal(timer.summary.textContent, "Dauerbetrieb");
+  hass.callService = async (...args) => calls.push(args);
   await timer.apply.onclick();
   assert.deepEqual(calls.pop(), ["bosch_dry", "set_laundry_timer", { entity_id, hours: 3 }]);
   assert.equal(timer.summary.textContent, "Dauerbetrieb");

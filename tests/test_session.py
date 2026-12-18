@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, Mock, call, patch
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -170,7 +170,10 @@ async def test_mqtt_authorization_failure_refreshes_and_retries(
         await session._async_connect("old-token")
 
     token_manager.get_token.assert_awaited_once_with(force=True)
-    assert client.async_connect.await_args_list[1].args == ("new-token", "same-subject")
+    assert client.async_connect.await_args_list == [
+        call("old-token", "same-subject"),
+        call("new-token", "same-subject"),
+    ]
     assert entry.data[CONF_TOKEN] == "new-token"
     assert entry.data[CONF_REFRESH_TOKEN] == "new-refresh-token"
 

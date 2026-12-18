@@ -7,7 +7,8 @@ from unittest.mock import AsyncMock, Mock, patch
 import pytest
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
+from homecom_alt import ApiError, AuthFailedError
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.bosch_dry import async_setup_entry
@@ -16,67 +17,44 @@ from custom_components.bosch_dry.coordinator import DryState
 from tests.conftest import dry_info
 
 
+@pytest.fixture
+def session() -> Mock:
+    """Isolate Bosch authentication and MQTT startup from account setup."""
+    return Mock(
+        async_authenticate=AsyncMock(return_value="access-token"),
+        async_start=AsyncMock(),
+        async_stop=AsyncMock(),
+        async_ensure_connected=AsyncMock(),
+    )
+
+
 async def test_setup_creates_coordinators_only_for_bacon_devices(
     hass: HomeAssistant,
+    session: Mock,
 ) -> None:
     """Set up sorted Bacon device coordinators and forward supported platforms."""
     entry = MockConfigEntry(domain=DOMAIN, data={})
     entry.add_to_hass(hass)
-    session = Mock()
-    session.async_authenticate = AsyncMock(return_value="access-token")
-    session.async_start = AsyncMock()
-    session.async_stop = AsyncMock()
-    created: list[str] = []
-
-    models = {
-        "A-DRY": "dry_6000i_v2",
-        "M-UNKNOWN": None,
-        "Z-CLIMATE": "climate_6000i",
-    }
-
-    def coordinator_factory(
-        _hass: HomeAssistant,
-        _entry: MockConfigEntry,
-        _session: Mock,
-        serial: str,
-    ) -> Mock:
-        """Record each discovered Bacon serial and return its mock coordinator."""
-        created.append(serial)
-        coordinator = Mock()
-        coordinator.serial = serial
-        model = models[serial]
-        coordinator.data = DryState(info=dry_info(model) if model else {})
-        coordinator.async_config_entry_first_refresh = AsyncMock()
-        return coordinator
+    serials = ["A-DRY", "M-UNKNOWN", "Z-CLIMATE"]
+    devices = [{"deviceId": s, "deviceType": "bacon_rac"} for s in reversed(serials)]
+    devices.append({"deviceId": "OTHER", "deviceType": "rac"})
 
     with (
         patch("custom_components.bosch_dry.BaconSession", return_value=session),
         patch(
-            "custom_components.bosch_dry.async_get_bacon_devices",
-            new=AsyncMock(
-                return_value=[
-                    {"deviceId": "Z-CLIMATE", "deviceType": "bacon_rac"},
-                    {"deviceId": "OTHER", "deviceType": "rac"},
-                    {"deviceId": "A-DRY", "deviceType": "bacon_rac"},
-                    {"deviceId": "M-UNKNOWN", "deviceType": "bacon_rac"},
-                ]
-            ),
+            "custom_components.bosch_dry.async_get_bacon_devices", return_value=devices
         ),
         patch(
-            "custom_components.bosch_dry.DryCoordinator",
-            side_effect=coordinator_factory,
-        ),
-        patch.object(
-            hass.config_entries, "async_forward_entry_setups", new=AsyncMock()
-        ) as forward,
+            "custom_components.bosch_dry.DryCoordinator.async_config_entry_first_refresh",
+            autospec=True,
+        ) as refresh,
+        patch.object(hass.config_entries, "async_forward_entry_setups") as forward,
     ):
         assert await async_setup_entry(hass, entry)
 
-    assert created == ["A-DRY", "M-UNKNOWN", "Z-CLIMATE"]
-    assert len(entry.runtime_data) == 3
-    session.async_start.assert_awaited_once_with({"A-DRY", "M-UNKNOWN", "Z-CLIMATE"})
-    for coordinator in entry.runtime_data:
-        coordinator.async_config_entry_first_refresh.assert_awaited_once()
+    assert [c.serial for c in entry.runtime_data] == serials
+    session.async_start.assert_awaited_once_with(set(serials))
+    assert [call.args[0] for call in refresh.await_args_list] == entry.runtime_data
     assert forward.await_args.args[1] == [
         "humidifier",
         "sensor",
@@ -87,25 +65,33 @@ async def test_setup_creates_coordinators_only_for_bacon_devices(
     session.async_stop.assert_not_awaited()
 
 
-async def test_setup_stops_session_when_no_bacon_devices_remain(
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (None, ConfigEntryNotReady),
+        (ApiError("offline"), ConfigEntryNotReady),
+        (AuthFailedError("expired"), ConfigEntryAuthFailed),
+    ],
+)
+async def test_setup_stops_session_on_discovery_failure(
     hass: HomeAssistant,
+    session: Mock,
+    error: Exception | None,
+    expected: type[Exception],
 ) -> None:
-    """Fail setup and close the account session if no Bacon devices are listed."""
+    """Close failed sessions and distinguish reauthentication from retryable errors."""
     entry = MockConfigEntry(domain=DOMAIN, data={})
     entry.add_to_hass(hass)
-    session = Mock()
-    session.async_authenticate = AsyncMock(return_value="access-token")
-    session.async_start = AsyncMock()
-    session.async_stop = AsyncMock()
 
     with (
         patch("custom_components.bosch_dry.BaconSession", return_value=session),
         patch(
             "custom_components.bosch_dry.async_get_bacon_devices",
-            new=AsyncMock(return_value=[{"deviceId": "BOILER", "deviceType": "k40"}]),
+            return_value=[{"deviceId": "BOILER", "deviceType": "k40"}],
+            side_effect=error,
         ),
     ):
-        with pytest.raises(ConfigEntryNotReady):
+        with pytest.raises(expected):
             await async_setup_entry(hass, entry)
 
     session.async_start.assert_not_awaited()
@@ -143,12 +129,14 @@ async def test_frontend_card(hass: HomeAssistant) -> None:
     ],
 )
 async def test_mixed_account_late_model(
-    hass: HomeAssistant, topic: str, identity: dict
+    hass: HomeAssistant, session: Mock, topic: str, identity: dict
 ) -> None:
     """Discover the second series once even after a failed first shadow read."""
     import json
     from types import SimpleNamespace
+
     from homecom_alt import ParsedTopic
+
     from custom_components.bosch_dry import humidifier
     from custom_components.bosch_dry.mqtt import BoschDryMqttClient
 
@@ -160,13 +148,7 @@ async def test_mixed_account_late_model(
     client.restrict_to_serials({"A", "B"})
     client._cache_raw(ParsedTopic("A", "topics", "info"), dry_info("dry_8000i"))
     client._cache_raw(ParsedTopic("A", "topics", "info"), {"online": True})
-    session = Mock(
-        client=client,
-        async_authenticate=AsyncMock(),
-        async_start=AsyncMock(),
-        async_ensure_connected=AsyncMock(),
-        async_stop=AsyncMock(),
-    )
+    session.client = client
     devices = [{"deviceId": s, "deviceType": "bacon_rac"} for s in ("A", "B")]
     with (
         patch("custom_components.bosch_dry.BaconSession", return_value=session),
