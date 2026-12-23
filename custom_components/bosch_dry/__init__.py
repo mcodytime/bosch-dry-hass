@@ -16,6 +16,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.service import async_register_platform_entity_service
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.loader import async_get_integration
 from homeassistant.setup import async_when_setup
 from homecom_alt import (
     ApiError,
@@ -54,7 +55,9 @@ async def _async_register_card(hass: HomeAssistant, component: str) -> None:
     await hass.http.async_register_static_paths(
         [StaticPathConfig(CARD_URL, str(path), cache_headers=False)]
     )
-    frontend.add_extra_js_url(hass, CARD_URL)
+    # Keep the HTTP route stable, but give each release its own browser cache key.
+    integration = await async_get_integration(hass, DOMAIN)
+    frontend.add_extra_js_url(hass, f"{CARD_URL}?v={integration.version}")
 
 
 async def _async_start_account(hass: HomeAssistant, session: BaconSession) -> set[str]:
