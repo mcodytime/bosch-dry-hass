@@ -10,3 +10,8 @@ __pycache__/
 .venv-release-tests/
 venv/
 docs/_build/
+
+# Local development data and generated code graphs
+/.codex-attachments/
+/.venv-graphify/
+/graphify-out/

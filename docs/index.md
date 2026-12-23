@@ -38,6 +38,7 @@ the integration when copying or redistributing it.
 getting-started
 supported-devices
 development
+architecture-graph
 api-reference
 repository-structure
 ```

@@ -15,6 +15,8 @@ python -m venv .venv-release-tests
 .venv-release-tests/bin/python -m pip install -r requirements_release_tests.txt
 ```
 
+Optionally run `make graph` to explore the [local Graphify code graph](docs/development.md#explore-the-code-with-graphify).
+
 Run the configured checks before opening a pull request:
 
 ```shell
