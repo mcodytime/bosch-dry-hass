@@ -19,16 +19,55 @@ Run the same core checks used by the pipeline:
 pre-commit run --all-files
 pytest --strict-config --strict-markers
 .venv-release-tests/bin/python -m pytest release_tests
-sphinx-build -b html -W --keep-going docs docs/_build/html
+make docs
 ```
 
 The release tests use Bash, Git and jq. Run them in their own environment so
 they can use a newer PyYAML than Home Assistant permits. The integration tests
 and Sphinx both import Home Assistant and use its pinned dependencies.
 
-The generated site is in `docs/_build/html/`. The `sphinx.ext.autodoc`
+`make docs` runs Graphify and Sphinx, then copies the interactive graph to
+`docs/_build/html/graph.html`. Use this target for a complete site build.
+The `sphinx.ext.autodoc`
 reference reads current integration docstrings, so code documentation is
 regenerated each time the site is built.
+
+## Explore the code with Graphify
+
+Run `make graph` at the repository root to generate or refresh the local
+[Graphify](https://github.com/Graphify-Labs/graphify) code graph. The first
+run installs the pinned CLI in `.venv-graphify` using Python 3. Override the
+interpreter with `make graph PYTHON=python3.14` if needed.
+
+Open `graphify-out/graph.html` in a browser to explore connections or read
+`graphify-out/GRAPH_REPORT.md`. To inspect a class in the terminal, run
+`.venv-graphify/bin/graphify explain DryCoordinator`.
+
+Without Make, run the equivalent commands directly.
+
+```shell
+python3 -m venv .venv-graphify
+.venv-graphify/bin/python -m pip install --only-binary=:all: -r requirements_graphify.txt
+.venv-graphify/bin/graphify update .
+```
+
+The update uses local static analysis without an LLM. The root
+`.graphifyignore` selects integration and dashboard code plus the Python
+and JavaScript tests. Extend it when adding new source directories.
+Keep private files outside the selected paths, including untracked files.
+Generated graphs are ignored by Git and stay outside the Home Assistant
+package. The Pages build publishes the interactive HTML, including node
+names, source paths and relationships. Graphify caches, JSON and reports
+stay outside the site. Clean CI builds use automatic names derived from
+the source, so local Codex labels may differ.
+
+### Codex review
+
+Codex follows the repository's `AGENTS.md` during development sessions.
+It reviews dependencies against the source and tests, and names graph
+communities in the local output. Running `make graph` alone only refreshes
+the static analysis. It does not start Codex or require a model server.
+Codex sessions use the normal Codex quota.
 
 ## Python checks
 

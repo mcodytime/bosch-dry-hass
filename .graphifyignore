@@ -1,0 +1,11 @@
+# Only index source files in the integration and its test suites.
+*
+!/custom_components/
+!/custom_components/bosch_dry/
+!/custom_components/bosch_dry/*.py
+!/custom_components/bosch_dry/*.js
+!/tests/
+!/tests/*.py
+!/tests/*.mjs
+!/release_tests/
+!/release_tests/*.py
