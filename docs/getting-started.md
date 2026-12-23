@@ -92,18 +92,25 @@ update, restart Home Assistant and reload any open dashboard tabs.
 3. Choose the dehumidifier by name and model. The entity ID distinguishes
    devices with identical names. Save the card.
 
-The [native humidifier card](https://www.home-assistant.io/dashboards/humidifier/)
-uses the Bosch Dry dehumidifier entity for current and target humidity.
-Select Auto, Night or Laundry directly below the dial. Only modes reported by
-the device are shown. The same panel shows the confirmed state of the
-dehumidifier, child lock, and display. The three round buttons below the mode
-selector control power, child lock, and display from left to right. Active buttons
-are blue. The child icon shows a closed or open padlock, and a crossed-out
-monitor indicates that the display is off.
+The controls card shows the device name and operating state. Tap the name
+to open Home Assistant's entity details. The power button is on the left.
+The child lock and display buttons are on the right. The padlock shows the
+lock state. A crossed-out monitor means the display is off.
 
-The separate status card shows room humidity, temperature, tank, defrosting,
-pump, and idle status. It also works without the dehumidifier control entity.
-Disabled entities are omitted.
+Choose **Auto**, **Night** or **Laundry** below the dial. The card shows
+only modes supported by the device. In Auto and Night, drag the arc or use
+the minus and plus buttons to set the target humidity in supported steps.
+The smaller reading shows the current humidity. Releasing the dial sends a
+single command. The displayed target follows the confirmed device state.
+
+In Laundry, the dial displays the remaining time. To leave Laundry and
+set a humidity target, tap **Target humidity** and confirm **Switch to Auto**.
+Cancel to keep drying. This action requires Auto support.
+
+The separate status card displays humidity and temperature above the tank,
+defrosting, pump and idle states. Tap a reading to open its entity details.
+Disabled entities are omitted. The status sensors still work without the
+dehumidifier control entity. Both cards highlight a full tank.
 
 The selection is stored by Home Assistant device ID. If you remove a device
 and add it again with a different ID, select it again in the editor. The card
@@ -170,14 +177,14 @@ connection to discover devices.
 ## Laundry timer
 
 1. Select **Laundry** and wait for confirmation from the dehumidifier.
-2. Enter whole hours and press **Apply**. The duration starts when you apply
+2. Tap **Edit timer**, enter whole hours and press **Apply**. The duration starts when you apply
    it. The card displays the end time reported by Bosch in the Home Assistant
    time zone. Applying a new duration replaces the previous deadline.
 3. Choose **Continuous** to remove the deadline without stopping laundry mode.
 
 While the dehumidifier is on in **Laundry** mode, the controls card shows
 the remaining hours and minutes alongside the end time. The status card shows
-the total remaining minutes. Home Assistant updates both locally without
+the same remaining hours and minutes. Home Assistant updates both locally without
 additional requests to Bosch.
 
 For automations, the humidifier attribute `laundry_timer_remaining_minutes`
