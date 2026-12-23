@@ -70,7 +70,8 @@ After restarting Home Assistant, reload the dashboard and choose **Edit → Add
 card**. Add **Bosch Dry – Controls** and **Bosch Dry – Status** independently.
 The original combined card still works on existing dashboards.
 
-Select **Laundry** on the controls card to set the duration in whole hours on
+In **Auto** and **Night**, drag the dial or use the step buttons to adjust
+target humidity. In **Laundry**, tap **Edit timer** to set whole hours on
 supported devices. Both cards show the remaining time once the device confirms
 the deadline. Choose **Continuous** to clear the deadline and hide the countdown.
 See the [card setup guide](docs/getting-started.md#bosch-dry-dashboard-card).

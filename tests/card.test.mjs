@@ -18,10 +18,12 @@ globalThis.HTMLElement = class {
   dispatchEvent(event) { this.event = event; }
 };
 globalThis.document = {
+  createElementNS(_, tag) { return this.createElement(tag); },
   createElement(tag) {
     if (elements.has(tag)) return new (elements.get(tag))();
     return {
       children: [],
+      focus() {},
       append(...children) { this.children.push(...children); },
       setAttribute(key, value) { this[key] = value; },
       replaceChildren(...options) { this.options = options; },
@@ -31,18 +33,15 @@ globalThis.document = {
 globalThis.Option = class {
   constructor(text, value) { Object.assign(this, { text, value }); }
 };
-globalThis.window = {
-  loadCardHelpers: async () => ({ createCardElement: (config) => ({ config }) }),
-};
+globalThis.window = {};
 await import("../custom_components/bosch_dry/bosch-dry-card.js");
 const Card = elements.get("bosch-dry-card");
 
 /** Mount the requested dashboard card with the selected device. */
-async function mount(hass, device_id = "a", Component = Card) {
+function mount(hass, device_id = "a", Component = Card) {
   const card = new Component();
   card.setConfig({ device_id });
   card.hass = hass;
-  await card.connectedCallback();
   return card;
 }
 
@@ -68,12 +67,6 @@ function fixture() {
   return hass;
 }
 
-test("report unavailable Home Assistant card helpers", async (t) => {
-  t.mock.method(window, "loadCardHelpers", async () => { throw Error("No card helpers"); });
-  const card = await mount(fixture());
-  assert.match(card.shadowRoot.textContent, /No card helpers/);
-});
-
 test("picker and editor persist a device ID, not a translated name", () => {
   const hass = fixture();
   assert.deepEqual(window.customCards.map(c => c.type), ["bosch-dry-control-card", "bosch-dry-status-card"]);
@@ -87,26 +80,25 @@ test("picker and editor persist a device ID, not a translated name", () => {
   assert.deepEqual(editor.event.detail.config, { type: "custom:bosch-dry-card", device_id: "b" });
 });
 
-test("use the native dial and only the selected device's controls and sensors", async () => {
+test("use the responsive dial and only the selected device's controls and sensors", async () => {
   const hass = fixture();
   hass.devices.b.name_by_user = "Keller";
-  const card = await mount(hass, "b");
+  const card = mount(hass, "b");
   const mounted = card._card;
-  assert.equal(card.getCardSize(), 14);
-  const dial = mounted.config;
-  const details = card._status.config;
-  assert.equal(dial.type, "humidifier");
-  assert.equal(dial.name, "Keller");
-  assert.equal(card._modes.entity, dial.entity);
-  assert.equal(details.entities.length, 5);
-  for (const row of [dial, ...card._controls, ...details.entities]) {
+  assert.equal(card.getCardSize(), 16);
+  assert.equal(mounted.entity, "humidifier.b_dryer");
+  assert.equal(card._device.name_by_user, "Keller");
+  assert.equal(card._modes.entity, mounted.entity);
+  assert.equal(card._status.items.length, 5);
+  for (const row of [mounted, ...card._controls, ...card._status.items]) {
     assert.equal(hass.entities[row.entity].device_id, "b");
   }
   assert.deepEqual(card._controls.map(c => c.name), ["Luftentfeuchter", "Kindersicherung", "Display"]);
-  assert.ok(details.entities.every(row => !row.entity.startsWith("switch.")));
+  card._status.items[0].button.onclick();
+  assert.equal(card.event.type, "hass-more-info");
+  assert.equal(card.event.detail.entityId, "sensor.b_room_temperature");
   const update = { ...hass, states: { ...hass.states } };
   card.hass = update;
-  assert.equal(mounted.hass, update);
   assert.equal(card._card, mounted);
   card.hass = { ...update, language: "en" };
   assert.equal(card._controls[1].name, "Child lock");
@@ -115,7 +107,7 @@ test("use the native dial and only the selected device's controls and sensors", 
 test("avoid fallback to another device and pick up late switch states", async () => {
   const hass = fixture();
   const card = new Card();
-  await card.connectedCallback();
+
   card.hass = hass;
   card.setConfig({ device_id: "missing" });
   assert.match(card.shadowRoot.textContent, /Kein Luftentfeuchter/);
@@ -131,7 +123,7 @@ test("labeled controls switch only the requested entity and follow reported stat
   const hass = fixture();
   const calls = [];
   hass.callService = async (...args) => calls.push(args);
-  const card = await mount(hass);
+  const card = mount(hass);
   const ids = ["humidifier.a_dryer", "switch.a_safety", "switch.a_screen"];
   for (const [i, control] of card._controls.entries()) {
     const { button } = control;
@@ -161,11 +153,13 @@ test("labeled controls switch only the requested entity and follow reported stat
     assert.equal(button.title, "Nicht verfügbar");
     await button.onclick();
     assert.equal(calls.length, 0);
+    hass.states[id].state = "on";
+    card.hass = hass;
   }
 });
 
 test("failed requests leave the reported state intact and allow retry", async () => {
-  const card = await mount({
+  const card = mount({
     ...fixture(), language: "en", callService: async () => { throw Error(); },
   });
   const { button } = card._controls[2];
@@ -183,7 +177,7 @@ test("mode buttons follow device capabilities and confirmed mode", async () => {
   hass.states[id].attributes = attrs;
   const calls = [];
   hass.callService = async (...args) => calls.push(args);
-  const card = await mount(hass);
+  const card = mount(hass);
   const { buttons } = card._modes;
   assert.deepEqual([...buttons.values()].map(b => b.children[1]), ["Auto", "Nacht", "Wäsche"]);
   hass.callService = async () => { throw Error(); };
@@ -215,7 +209,7 @@ test("drop stale controls when a state disappears or the selected device changes
   const hass = fixture();
   const calls = [];
   hass.callService = async (...args) => calls.push(args);
-  const card = await mount(hass);
+  const card = mount(hass);
   const previous = card._controls[2].button;
   delete hass.states["switch.a_screen"];
   card.hass = hass;
@@ -238,7 +232,7 @@ test("ignore mismatched domains and malformed mode lists", async () => {
   };
   hass.states["sensor.wrong"] = { state: "on" };
   hass.states["humidifier.a_dryer"].attributes = { available_modes: "auto" };
-  const card = await mount(hass);
+  const card = mount(hass);
   assert.equal(card._controls[2].entity, "switch.a_screen");
   assert.ok(card._modes.group.hidden);
 });
@@ -247,8 +241,8 @@ test("the two cards mount independently and status works without a dial", async 
   const hass = fixture();
   const Control = elements.get("bosch-dry-control-card");
   const Status = elements.get("bosch-dry-status-card");
-  const control = await mount(hass, "b", Control);
-  assert.equal(control._card.config.entity, "humidifier.b_dryer");
+  const control = mount(hass, "b", Control);
+  assert.equal(control._card.entity, "humidifier.b_dryer");
   assert.equal(control._status, null);
   assert.equal(control.getCardSize(), 9);
   delete hass.states["humidifier.a_dryer"];
@@ -260,14 +254,14 @@ test("the two cards mount independently and status works without a dial", async 
   assert.equal(status.getCardSize(), 6);
   status.setConfig(Status.getStubConfig(hass));
   status.hass = hass;
-  await status.connectedCallback();
+
   assert.equal(status._card, null);
   assert.equal(status._controls.length, 0);
-  assert.equal(status._status.config.title, "Dry a");
-  assert.equal(status._status.config.entities.length, 6);
-  assert.equal(status.getCardSize(), 7);
-  assert.equal(status._status.hass, hass);
-  assert.ok(status._status.config.entities.every(row => hass.entities[row.entity].device_id === "a"));
+  assert.equal(status._device.name, "Dry a");
+  assert.equal(status._status.items.length, 6);
+  assert.equal(status.getCardSize(), 8);
+  assert.equal(status._status.items[0].value.textContent, "45");
+  assert.ok(status._status.items.every(row => hass.entities[row.entity].device_id === "a"));
   const editor = Status.getConfigElement();
   editor.hass = hass;
   editor.setConfig({ device_id: "a" });
@@ -283,14 +277,15 @@ test("laundry timer uses whole hours, explicit continuous mode and confirmed end
   const calls = [];
   hass.callService = async (...args) => calls.push(args);
   const Control = elements.get("bosch-dry-control-card");
-  const card = await mount(hass, "a", Control);
+  const card = mount(hass, "a", Control);
   const timer = card._timer;
   assert.equal(timer.group.hidden, true);
   attrs.mode = "laundry";
   card.hass = hass;
   assert.equal(timer.group.hidden, false);
   assert.equal(card.getCardSize(), 11);
-  assert.equal(timer.summary.textContent, "Dauerbetrieb");
+  assert.equal(card._card.dial.value.textContent, "Dauerbetrieb");
+  card._card.dial.edit.onclick();
   for (const value of ["", "0", "-1", "1.5"]) {
     timer.input.value = value;
     timer.input.oninput();
@@ -304,14 +299,15 @@ test("laundry timer uses whole hours, explicit continuous mode and confirmed end
   await timer.apply.onclick();
   assert.match(card._error.textContent, /Laufzeit/);
   assert.equal(timer.apply.disabled, false);
-  assert.equal(timer.summary.textContent, "Dauerbetrieb");
+  assert.equal(card._card.dial.value.textContent, "Dauerbetrieb");
   hass.callService = async (...args) => calls.push(args);
   await timer.apply.onclick();
   assert.deepEqual(calls.pop(), ["bosch_dry", "set_laundry_timer", { entity_id, hours: 3 }]);
-  assert.equal(timer.summary.textContent, "Dauerbetrieb");
+  assert.equal(card._card.dial.value.textContent, "Dauerbetrieb");
   attrs.laundry_timer_end = 1893456000;
   card.hass = hass;
-  assert.match(timer.summary.textContent, /Ende: .*01:00/);
+  assert.match(card._card.dial.detail.textContent, /Ende: .*01:00/);
+  card._card.dial.edit.onclick();
   await timer.continuous.onclick();
   assert.deepEqual(calls.pop(), ["bosch_dry", "set_laundry_timer", { entity_id, hours: 0 }]);
   attrs.laundry_timer_writable = false;
@@ -321,7 +317,7 @@ test("laundry timer uses whole hours, explicit continuous mode and confirmed end
   assert.equal(calls.length, 0);
   delete attrs.laundry_timer_writable;
   card.hass = hass;
-  assert.equal(timer.group.hidden, true);
+  assert.equal(card._card.dial.edit.hidden, true);
 });
 
 test("both cards follow the selected device's confirmed laundry countdown", async () => {
@@ -329,34 +325,34 @@ test("both cards follow the selected device's confirmed laundry countdown", asyn
   const key = "laundry_timer_remaining_minutes";
   const state = hass.states["humidifier.a_dryer"];
   state.attributes = { mode: "laundry", laundry_timer_end: 1893456000, laundry_timer_writable: false };
-  const control = await mount(hass, "a", elements.get("bosch-dry-control-card"));
-  const status = await mount(hass, "a", elements.get("bosch-dry-status-card"));
-  const other = await mount(hass, "b", elements.get("bosch-dry-status-card"));
-  assert.equal(status._status.config.entities.length, 5);
+  const control = mount(hass, "a", elements.get("bosch-dry-control-card"));
+  const status = mount(hass, "a", elements.get("bosch-dry-status-card"));
+  const other = mount(hass, "b", elements.get("bosch-dry-status-card"));
+  assert.equal(status._status.remaining.hidden, true);
   state.attributes[key] = 85;
   control.hass = status.hass = other.hass = hass;
-  assert.match(control._timer.summary.textContent, /^Restzeit: 1 Std. 25 Min. · Ende: .*Schreibgeschützt/);
+  const dial = control._card.dial;
+  assert.equal(dial.value.textContent, "1:25 h");
+  assert.match(dial.detail.textContent, /Ende: .*Schreibgeschützt/);
+  assert.equal(dial.edit.hidden, true);
+  assert.equal(status._status.time.textContent, "1:25 h");
+  assert.equal(other._status.remaining.hidden, true);
   const mounted = status._status;
-  const row = mounted.config.entities.at(-1);
-  assert.equal(row.type, "attribute");
-  assert.equal(row.entity, "humidifier.a_dryer");
-  assert.equal(row.attribute, key);
-  assert.equal(row.suffix, "min");
-  assert.equal(other._status.config.entities.length, 5);
   state.attributes[key] = 0;
   control.hass = status.hass = hass;
   assert.equal(status._status, mounted);
-  assert.match(control._timer.summary.textContent, /^Restzeit: 0 Min./);
+  assert.equal(dial.value.textContent, "0:00 h");
   state.state = "off";
   control.hass = status.hass = hass;
-  assert.doesNotMatch(control._timer.summary.textContent, /Restzeit/);
-  assert.equal(status._status.config.entities.length, 5);
+  assert.equal(dial.value.textContent, "Aus");
+  assert.ok(status._status.remaining.hidden);
   state.state = "on";
   delete state.attributes[key];
   state.attributes.laundry_timer_end = 0;
   control.hass = status.hass = { ...hass, language: "en" };
-  assert.equal(control._timer.summary.textContent, "Continuous · Read only");
-  assert.equal(status._status.config.entities.length, 5);
+  assert.equal(control._card.dial.value.textContent, "Continuous");
+  assert.equal(control._card.dial.detail.textContent, "Read only");
+  assert.ok(status._status.remaining.hidden);
 });
 
 test("return to Auto toggles the selected device preference only", async () => {
@@ -370,7 +366,7 @@ test("return to Auto toggles the selected device preference only", async () => {
   hass.states["humidifier.b_dryer"].attributes = attrs;
   const calls = [];
   hass.callService = async (...args) => calls.push(args);
-  const card = await mount(hass, "b", elements.get("bosch-dry-control-card"));
+  const card = mount(hass, "b", elements.get("bosch-dry-control-card"));
   const button = card._controls.at(-1).button;
   assert.ok(card._timer.group.children.includes(button));
   await button.onclick();
@@ -384,4 +380,114 @@ test("return to Auto toggles the selected device preference only", async () => {
   attrs.available_modes = ["laundry"];
   card.hass = hass;
   assert.equal(button.hidden, true);
+  hass.states["humidifier.b_dryer"] = { state: "unavailable" };
+  card.hass = hass;
+  assert.equal(card._timer.group.hidden, false);
+  assert.ok(card._controls.slice(0, 3).every(control => control.button.disabled));
+  assert.equal(button.disabled, false);
+  await button.onclick();
+  assert.deepEqual(calls.pop(), ["switch", "turn_off", { entity_id: "switch.b_resume" }]);
+});
+
+test("humidity respects device steps, confirms changes and recovers after failure", async () => {
+  const hass = fixture();
+  const entity_id = "humidifier.a_dryer";
+  const attrs = { mode: "night", min_humidity: 35, max_humidity: 65, target_humidity_step: 10, humidity: 45 };
+  hass.states[entity_id].attributes = attrs;
+  const calls = [];
+  hass.callService = async (...args) => calls.push(args);
+  const card = mount(hass);
+  const { dial } = card._card;
+  const request = dial.more.onclick();
+  assert.ok(dial.less.disabled && dial.more.disabled);
+  await dial.more.onclick();
+  await request;
+  assert.deepEqual(calls, [["humidifier", "set_humidity", { entity_id, humidity: 55 }]]);
+  assert.equal(dial.value.textContent, "45 %");
+  attrs.humidity = 65;
+  card.hass = hass;
+  assert.ok(dial.more.disabled);
+  assert.equal(dial.value.textContent, "65 %");
+  hass.callService = async () => { throw Error(); };
+  await dial.less.onclick();
+  assert.match(card._error.textContent, /Zielfeuchte/);
+  assert.equal(dial.less.disabled, false);
+  hass.states[entity_id].state = "unavailable";
+  card.hass = hass;
+  assert.equal(dial.value.textContent, "—");
+  assert.ok(dial.less.disabled && dial.more.disabled);
+});
+
+test("dial sends only a released, valid pointer selection and ignores cancelled gestures", async () => {
+  const hass = fixture();
+  const entity_id = "humidifier.a_dryer";
+  hass.states[entity_id].attributes = { mode: "auto", humidity: 40 };
+  const calls = [];
+  hass.callService = async (...args) => calls.push(args);
+  const card = mount(hass);
+  const { arc, value } = card._card.dial;
+  arc.getBoundingClientRect = () => ({ top: 0, left: 0, width: 270 });
+  arc.setPointerCapture = () => {};
+  const event = { pointerId: 1, button: 0, clientX: 135, clientY: 18 };
+  arc.onpointerdown(event);
+  assert.equal(value.textContent, "55 %");
+  arc.onpointercancel({ ...event, type: "pointercancel" });
+  assert.equal(value.textContent, "40 %");
+  assert.deepEqual(calls, []);
+  arc.onpointerdown(event);
+  await arc.onpointerup({ ...event, type: "pointerup" });
+  assert.deepEqual(calls, [["humidifier", "set_humidity", { entity_id, humidity: 55 }]]);
+  assert.equal(value.textContent, "40 %");
+});
+
+test("changing the target in Laundry requires explicit Auto confirmation", async () => {
+  const hass = fixture();
+  const entity_id = "humidifier.a_dryer";
+  const attrs = { mode: "laundry", available_modes: ["auto", "laundry"], humidity: 55 };
+  hass.states[entity_id].attributes = attrs;
+  const calls = [];
+  hass.callService = async (...args) => calls.push(args);
+  const card = mount(hass);
+  const timer = card._timer;
+  assert.ok(card._card.dial.edit.hidden);
+  timer.target.onclick();
+  assert.match(timer.label.textContent, /Auto/);
+  timer.input.onkeydown({ key: "Escape" });
+  assert.ok(timer.editor.hidden);
+  assert.deepEqual(calls, []);
+  timer.target.onclick();
+  timer.input.value = "52";
+  timer.input.oninput();
+  assert.ok(timer.apply.disabled);
+  timer.input.value = "50";
+  timer.input.oninput();
+  await timer.apply.onclick();
+  assert.deepEqual(calls, [["humidifier", "set_humidity", { entity_id, humidity: 50 }]]);
+  assert.ok(timer.editor.hidden);
+  assert.ok(card._card.dial.less.hidden);
+  attrs.available_modes = ["laundry"];
+  card.hass = hass;
+  assert.ok(timer.target.disabled);
+});
+
+test("status distinguishes tank, defrosting, idle, unknown and offline", async () => {
+  const hass = fixture();
+  const card = mount(hass);
+  const { subtitle, warning } = card._card;
+  const tank = card._status.items.find(row => row.key === "binary_sensor:water_tank_full");
+  assert.equal(subtitle.textContent, "Tank voll");
+  assert.equal(tank.value.textContent, "Voll");
+  assert.equal(warning.hidden, false);
+  hass.states[tank.entity].state = "off";
+  card.hass = hass;
+  assert.equal(subtitle.textContent, "Abtauen");
+  assert.equal(tank.value.textContent, "Nicht voll");
+  hass.states["binary_sensor.a_defrosting"].state = "off";
+  card.hass = hass;
+  assert.equal(subtitle.textContent, "Leerlauf");
+  hass.states[tank.entity].state = "unknown";
+  hass.states["humidifier.a_dryer"].state = "unavailable";
+  card.hass = hass;
+  assert.equal(tank.value.textContent, "—");
+  assert.equal(subtitle.textContent, "Nicht verfügbar");
 });
