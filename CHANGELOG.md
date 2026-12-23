@@ -1,5 +1,9 @@
 # Bosch Dry changelog
 
+## 0.6.0 (2026-12-23)
+
+- Redesign the Bosch Dry control and status cards for mobile dashboards (#16)
+
 ## 0.5.0 (2026-12-18)
 
 - Add device diagnostics and improve recovery after HomeCom outages (#11)
