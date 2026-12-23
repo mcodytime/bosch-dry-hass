@@ -1,5 +1,9 @@
 # Bosch Dry changelog
 
+## 0.6.1 (2026-12-23)
+
+- Prevent stale dashboard cards after Bosch Dry updates (#17)
+
 ## 0.6.0 (2026-12-23)
 
 - Redesign the Bosch Dry control and status cards for mobile dashboards (#16)
