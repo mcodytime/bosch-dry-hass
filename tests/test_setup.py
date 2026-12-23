@@ -97,8 +97,10 @@ async def test_setup_stops_session_on_discovery_failure(
     session.async_stop.assert_awaited_once()
 
 
+@pytest.mark.usefixtures("enable_custom_integrations")
 async def test_frontend_card(hass: HomeAssistant) -> None:
-    """Register one JavaScript module at integration setup, not per device."""
+    """Register one versioned frontend module while keeping the static route stable."""
+    import json
     from pathlib import Path
 
     from custom_components.bosch_dry import CARD_URL, async_setup
@@ -117,7 +119,10 @@ async def test_frontend_card(hass: HomeAssistant) -> None:
         assert path.url_path == CARD_URL
         assert Path(path.path).is_file()
         assert Path(path.path).name == "bosch-dry-card.js"
-        add_module.assert_called_once_with(hass, CARD_URL)
+        assert not path.cache_headers
+        manifest = Path(path.path).with_name("manifest.json")
+        version = json.loads(manifest.read_text(encoding="utf-8"))["version"]
+        add_module.assert_called_once_with(hass, f"{CARD_URL}?v={version}")
 
 
 @pytest.mark.parametrize(

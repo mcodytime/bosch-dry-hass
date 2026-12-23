@@ -84,7 +84,10 @@ Bosch account shared with the dehumidifier.
 
 The integration registers both cards with the Home Assistant frontend. No separate
 frontend package or dashboard resource is needed. After installation or an
-update, restart Home Assistant and reload any open dashboard tabs.
+update, restart Home Assistant and reload any open dashboard tabs or reopen
+the Companion app. The card URL includes the installed integration version,
+so the next dashboard load requests the new module. Existing card settings
+stay unchanged.
 
 1. Edit your dashboard and choose **Add card**.
 2. Search for **Bosch Dry** and choose **Bosch Dry – Controls** or
