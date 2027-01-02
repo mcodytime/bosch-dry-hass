@@ -163,9 +163,9 @@ jobs:
         env:
           SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
         run: |
-          for requirements_file in requirements_dev.txt requirements_docs.txt; do
-            snyk test --file="$requirements_file" --package-manager=pip --severity-threshold=high
-          done
+          snyk test --file=requirements_dev.txt --package-manager=pip --severity-threshold=high
+          snyk test --file=requirements_docs.txt --package-manager=pip --severity-threshold=high \
+            --policy-path=.github/snyk/docs.snyk
           for suite in release release_tests graphify; do
             snyk test --file="requirements_$suite.txt" --package-manager=pip --severity-threshold=high \
               --command="$RUNNER_TEMP/$suite/bin/python"

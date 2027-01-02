@@ -82,7 +82,7 @@ Bosch account shared with the dehumidifier.
 
 ## Bosch Dry dashboard card
 
-The integration registers both cards with the Home Assistant frontend. No separate
+The integration registers the dashboard cards with the Home Assistant frontend. No separate
 frontend package or dashboard resource is needed. After installation or an
 update, restart Home Assistant and reload any open dashboard tabs or reopen
 the Companion app. The card URL includes the installed integration version,
@@ -136,6 +136,20 @@ The previous `custom:bosch-dry-card` type keeps both panels together. To split
 an existing card, add the two new cards and remove the old one after checking
 the device selections.
 
+## Control multiple devices
+
+With multiple Bosch Dry devices, select **All dehumidifiers** on the existing
+Controls or combined card. This includes devices across Bosch Dry accounts.
+Selecting the option sends no commands. Clear it or reload the dashboard to
+return to your configured device. The separate Status card stays device-specific.
+
+- A mixed switch turns on all supported devices when tapped. The dial shows
+  **Mixed** when targets differ. Drag it to choose a shared target.
+- If any device is in Laundry, the timer controls apply only to devices in
+  Laundry with writable timers. Applying a target humidity ends Laundry.
+- Offline or unsupported devices are skipped. The card reports skipped
+  devices and failed requests. Changes are never continuously synchronized.
+
 ## Device diagnostics
 
 In **Settings → Devices & services → Bosch Dry**, open the menu for the
@@ -173,8 +187,8 @@ cannot restore availability.
 
 The **Turn on in Auto after laundry timer** preference is local. While the
 integration is loaded, you can still change this switch in Home Assistant if
-the device is offline. Home Assistant does not queue commands or replay a
-timer that expired during the outage. A restart still needs a working Bosch
+the device is offline. A previously confirmed timer can recover from a brief outage
+for up to five minutes after expiry. A restart still needs a working Bosch
 connection to discover devices.
 
 ## Laundry timer
@@ -201,19 +215,27 @@ or in another mode. Treat a missing value separately from zero.
 Enable **When finished: Turn on in Auto** below the timer on the controls card.
 This per-device switch is off by default. Home Assistant remembers the setting
 and can resume tracking a running timer after a restart. The dashboard can be
-closed. Home Assistant must be running and connected at expiry.
+closed. Home Assistant must keep running through expiry.
 
-Three seconds after the confirmed deadline, Home Assistant turns the device
-on if needed. It waits for power and mode availability before selecting Auto,
-then checks the reported mode. Each confirmation has an eight-second timeout.
-A timeout logs the failed step without repeating the power command. If the
-device stays in Laundry, check its mode and the Home Assistant logs.
+Three seconds after the confirmed deadline, Home Assistant reads the device
+state. It turns the device on if necessary, waits for power and mode availability,
+then requests Auto and checks the reported mode. Each confirmation can take
+up to eight seconds. If the device does not confirm the change, Home Assistant
+rechecks the state after 10 seconds and then after 30 seconds. Only missing
+steps are repeated, with at most three attempts in total.
+
+During a connection loss, Home Assistant rechecks every 30 seconds or on
+reconnection. Offline checks do not count as switching attempts. Recovery
+ends five minutes after the original deadline at the latest. If confirmation
+still fails, check the persistent Home Assistant notification and device status.
 The humidity target stays unchanged. Bosch controls when to stop or resume drying.
 
-A manual stop before the last three seconds, a change to Night or a switch
+A direct Home Assistant power, mode or timer command cancels the pending
+return. A replacement timer is tracked after confirmation. On the device or
+in HomeCom, a manual stop before the last three seconds, a change to Night or a switch
 to continuous drying before expiry cancels the action. The device does not
 report why it switched off. To allow for clock differences, a shutdown in
-the last three seconds can be treated as timer expiry. Disable the switch
+the last three seconds or during recovery may look like timer expiry. Disable the switch
 before stopping the device near the deadline to prevent an automatic restart.
 Missed deadlines are not replayed after a restart.
 

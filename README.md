@@ -68,7 +68,8 @@ Bosch account shared with the dehumidifier.
 
 After restarting Home Assistant, reload the dashboard and choose **Edit → Add
 card**. Add **Bosch Dry – Controls** and **Bosch Dry – Status** independently.
-The original combined card still works on existing dashboards.
+Select [All dehumidifiers](docs/getting-started.md#control-multiple-devices)
+on the existing Controls or combined card to operate multiple devices together.
 
 In **Auto** and **Night**, drag the dial or use the step buttons to adjust
 target humidity. In **Laundry**, tap **Edit timer** to set whole hours on

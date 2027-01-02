@@ -31,3 +31,9 @@ to names in `graphify-out/.graphify_labels.json`. Run
 `.venv-graphify/bin/graphify cluster-only . --no-label` to reuse the saved
 names without a model call. Check the names in the regenerated report
 and HTML. Keep labels local with the rest of the generated graph.
+
+## UI spacing
+
+Follow the golden-ratio spacing scale in CONTRIBUTING.md for all new and
+updated project interfaces. Reuse the shared spacing variables in the
+dashboard cards and editor. Check narrow layouts and touch targets.

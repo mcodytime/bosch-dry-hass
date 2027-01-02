@@ -6,6 +6,7 @@ from unittest.mock import Mock, call, patch
 import pytest
 from homeassistant.core import HomeAssistant, State
 
+from custom_components.bosch_dry.humidifier import BoschDryHumidifier
 from custom_components.bosch_dry.switch import LaundryAutoSwitch
 
 from .conftest import CoordinatorStub, dry_info
@@ -234,3 +235,116 @@ async def test_local_preference_during_outage(
     device.session.client.async_set_desired.assert_not_awaited()
     device.session.async_ensure_connected.assert_not_awaited()
     clock.schedule.assert_called_once()
+
+
+async def test_retry_uses_fresh_power_report(
+    preference: LaundryAutoSwitch, device: CoordinatorStub, clock: Mock
+) -> None:
+    """A late power acknowledgement must not cause another power command."""
+    await preference.async_turn_on()
+    clock.return_value = 1103
+    device.data.reported.update(powerEnabled=False, laundryModeTimestamp=0)
+    with patch("custom_components.bosch_dry.switch._CONFIRM_TIMEOUT", 0):
+        await clock.schedule.call_args.args[2](None)
+    _, delay, retry = clock.schedule.call_args.args
+    assert delay == 10
+    clock.return_value += delay
+    device.async_refresh.side_effect = lambda: device.data.reported.update(
+        powerEnabled=True
+    )
+    device.session.client.async_set_desired.side_effect = lambda serial, payload: (
+        device.data.reported.update(payload)
+    )
+    await retry(None)
+    assert device.async_refresh.await_count == 2
+    assert device.session.client.async_set_desired.await_args_list == [
+        call("DRY", {"powerEnabled": True}),
+        call("DRY", {"opMode": "auto"}),
+    ]
+    assert clock.schedule.call_count == 2
+
+
+async def test_notification_after_three_attempts(
+    preference: LaundryAutoSwitch, device: CoordinatorStub, clock: Mock
+) -> None:
+    """Stop trying after three unconfirmed mode commands and notify once."""
+    await preference.async_turn_on()
+    clock.return_value = 1000
+    with (
+        patch("custom_components.bosch_dry.switch._CONFIRM_TIMEOUT", 0),
+        patch(
+            "custom_components.bosch_dry.switch.persistent_notification.async_create"
+        ) as notify,
+    ):
+        for expected in [103, 10, 30]:
+            _, delay, retry = clock.schedule.call_args.args
+            assert delay == expected
+            clock.return_value += delay
+            notify.assert_not_called()
+            await retry(None)
+        await retry(None)
+        notify.assert_called_once()
+        assert preference.entity_id in notify.call_args.args[1]
+    assert device.async_refresh.await_count == 3
+    assert (
+        device.session.client.async_set_desired.await_args_list
+        == [call("DRY", {"opMode": "auto"})] * 3
+    )
+
+
+@pytest.mark.parametrize("recover", [True, False])
+async def test_short_outage_or_final_timeout(
+    preference: LaundryAutoSwitch, device: CoordinatorStub, clock: Mock, recover: bool
+) -> None:
+    """Recover a known deadline during an outage without replaying it indefinitely."""
+    await preference.async_turn_on()
+    device.data.connected = False
+    device.notify()
+    clock.return_value = 1103
+    await clock.schedule.call_args.args[2](None)
+    device.session.client.async_set_desired.assert_not_awaited()
+    assert clock.schedule.call_args.args[1] == 30
+    device.session.client.async_set_desired.side_effect = lambda serial, payload: (
+        device.data.reported.update(payload)
+    )
+    with patch(
+        "custom_components.bosch_dry.switch.persistent_notification.async_create"
+    ) as notify:
+        if recover:
+            clock.return_value = 1373
+            await clock.schedule.call_args.args[2](None)
+            assert clock.schedule.call_args.args[1] == 27
+            clock.return_value = 1399
+            device.data.connected = True
+            device.notify()
+            assert clock.schedule.call_args.args[1] == 0
+            await clock.schedule.call_args.args[2](None)
+            notify.assert_not_called()
+            device.session.client.async_set_desired.assert_awaited_once_with(
+                "DRY", {"opMode": "auto"}
+            )
+        else:
+            clock.return_value = 1400
+            await clock.schedule.call_args.args[2](None)
+            notify.assert_called_once()
+            device.session.client.async_set_desired.assert_not_awaited()
+
+
+async def test_manual_off_overrides_retry(
+    preference: LaundryAutoSwitch, device: CoordinatorStub, clock: Mock
+) -> None:
+    """A direct HA stop must cancel the retry before a delayed power report."""
+    await preference.async_turn_on()
+    clock.return_value = 1103
+    with patch("custom_components.bosch_dry.switch._CONFIRM_TIMEOUT", 0):
+        await clock.schedule.call_args.args[2](None)
+    retry = clock.schedule.call_args.args[2]
+    await BoschDryHumidifier(device).async_turn_off()
+    device.data.reported.update(powerEnabled=False)
+    device.notify()
+    clock.return_value += 10
+    await retry(None)
+    assert device.session.client.async_set_desired.await_args_list == [
+        call("DRY", {"opMode": "auto"}),
+        call("DRY", {"powerEnabled": False}),
+    ]

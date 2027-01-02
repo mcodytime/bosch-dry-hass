@@ -13,6 +13,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homecom_alt import ApiError, InvalidSensorDataError, NotRespondingError
 
 from .bacon import device_model, is_dry_model, state_block
+from .const import LAUNDRY_TIMER
 from .coordinator import DryCoordinator
 
 EntityT = TypeVar("EntityT", bound=Entity)
@@ -139,6 +140,13 @@ class DryControl(DryEntity):
                 raise ServiceValidationError(
                     f"{field} is read-only in the current mode"
                 )
+        # Explicit HA commands take priority even before Bosch acknowledges them.
+        if (
+            still_requested is None
+            and {"powerEnabled", "opMode", LAUNDRY_TIMER}.intersection(payload)
+            and self.coordinator.cancel_laundry_return is not None
+        ):
+            self.coordinator.cancel_laundry_return()
         try:
             await self.coordinator.session.async_ensure_connected()
             if still_requested is not None and not still_requested():

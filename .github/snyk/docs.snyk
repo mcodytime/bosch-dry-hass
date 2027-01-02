@@ -1,0 +1,6 @@
+version: v1.25.0
+ignore:
+  SNYK-PYTHON-DOCUTILS-25035868:
+    - '*':
+        reason: Sphinx builds HTML only. The affected LaTeX writer is unused. Remove when patched Docutils is available.
+        expires: '2027-02-01T11:31:41.000Z'

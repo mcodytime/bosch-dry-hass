@@ -117,6 +117,14 @@ host dependencies, which are not shipped with this integration. Findings
 remain visible in the Actions log so they can be revisited when the upstream
 test environment is updated.
 
+Only the documentation scan uses `.github/snyk/docs.snyk`. It temporarily
+ignores [SNYK-PYTHON-DOCUTILS-25035868](https://security.snyk.io/vuln/SNYK-PYTHON-DOCUTILS-25035868)
+across the dependency paths to Docutils. The affected LaTeX writer is
+unused by our HTML-only Sphinx build. The exception expires automatically
+on 1 February 2027 at 11:31:41 UTC. Remove the policy file and both
+`--policy-path` references as soon as the build resolves a fixed release
+or before enabling LaTeX output. Verify the docs scan without the policy.
+
 Configure `SNYK_TOKEN` in both **Settings → Secrets and variables → Actions**
 and **Settings → Secrets and variables → Dependabot**. Use a dedicated,
 least-privilege Snyk token for Dependabot. A missing secret skips the scan
@@ -129,7 +137,7 @@ and authenticate it. From the development environment, run:
 ```shell
 snyk test --file=requirements_dev.txt --package-manager=pip --severity-threshold=high
 snyk test --file=requirements_test.txt --package-manager=pip --severity-threshold=high
-snyk test --file=requirements_docs.txt --package-manager=pip --severity-threshold=high
+snyk test --file=requirements_docs.txt --package-manager=pip --severity-threshold=high --policy-path=.github/snyk/docs.snyk
 
 snyk test --file=requirements_release_tests.txt --package-manager=pip --severity-threshold=high --command=.venv-release-tests/bin/python
 
