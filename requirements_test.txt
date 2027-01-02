@@ -1,7 +1,6 @@
 homecom_alt==1.11.0
 pytest==9.2.0
-pytest-homeassistant==2026.12.2
+pytest-homeassistant==2026.12.4
 
-# pytest-homeassistant 2026.12.2 patches habluetooth.util.recover_adapter.
-# Remove this constraint once the fixture supports habluetooth 10.
-habluetooth<10
+# pytest-homeassistant 2026.12.4 selects its compatible Bluetooth version.
+habluetooth<11
