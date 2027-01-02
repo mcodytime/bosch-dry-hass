@@ -82,7 +82,7 @@ Bosch account shared with the dehumidifier.
 
 ## Bosch Dry dashboard card
 
-The integration registers both cards with the Home Assistant frontend. No separate
+The integration registers the dashboard cards with the Home Assistant frontend. No separate
 frontend package or dashboard resource is needed. After installation or an
 update, restart Home Assistant and reload any open dashboard tabs or reopen
 the Companion app. The card URL includes the installed integration version,
@@ -135,6 +135,20 @@ device_id: YOUR_HOME_ASSISTANT_DEVICE_ID
 The previous `custom:bosch-dry-card` type keeps both panels together. To split
 an existing card, add the two new cards and remove the old one after checking
 the device selections.
+
+## Control multiple devices
+
+With multiple Bosch Dry devices, select **All dehumidifiers** on the existing
+Controls or combined card. This includes devices across Bosch Dry accounts.
+Selecting the option sends no commands. Clear it or reload the dashboard to
+return to your configured device. The separate Status card stays device-specific.
+
+- A mixed switch turns on all supported devices when tapped. The dial shows
+  **Mixed** when targets differ. Drag it to choose a shared target.
+- If any device is in Laundry, the timer controls apply only to devices in
+  Laundry with writable timers. Applying a target humidity ends Laundry.
+- Offline or unsupported devices are skipped. The card reports skipped
+  devices and failed requests. Changes are never continuously synchronized.
 
 ## Device diagnostics
 

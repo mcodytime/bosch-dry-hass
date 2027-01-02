@@ -74,8 +74,8 @@ Integration:
   Modell erkannt hat. Die Prüfung wird von allen Plattformen gemeinsam genutzt.
 - `humidifier.py` stellt Ein/Aus, Zielfeuchte, Betriebsmodi und die
   verbleibende Zeit des Wäschetimers bereit.
-- `bosch-dry-card.js` stellt die Steuerung und die Statusanzeige als zwei
-  Karten bereit. Die kombinierte Karte bleibt für bestehende Dashboards erhalten.
+- `bosch-dry-card.js` bündelt Einzel- und Gruppensteuerung in einer Karte.
+  Die Statuskarte zeigt weiterhin ein Gerät. Die kombinierte Karte bleibt für bestehende Dashboards erhalten.
 - `services.yaml` beschreibt die Aktion für die Laufzeit im Wäschemodus.
 - `switch.py` schaltet die Kindersicherung und das Display ein und aus. Optional
   schaltet es das Gerät nach Timerablauf einmalig im Automatikmodus ein.

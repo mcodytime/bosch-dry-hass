@@ -491,3 +491,83 @@ test("status distinguishes tank, defrosting, idle, unknown and offline", async (
   assert.equal(tank.value.textContent, "—");
   assert.equal(subtitle.textContent, "Nicht verfügbar");
 });
+
+function groupFixture() {
+  const hass = fixture();
+  const calls = [];
+  hass.callService = async (...args) => calls.push(args);
+  for (const id of ["a", "b"]) {
+    hass.states["humidifier." + id + "_dryer"].attributes = {
+      mode: "auto", available_modes: ["auto", "night", "laundry"], humidity: 55,
+    };
+    const entity_id = "switch." + id + "_resume";
+    hass.entities[entity_id] = { platform: "bosch_dry", device_id: id, entity_id, translation_key: "auto_after_laundry" };
+    hass.states[entity_id] = { state: "off" };
+  }
+  const card = mount(hass, "a", elements.get("bosch-dry-control-card"));
+  card._scope.onclick();
+  return { card, hass, calls };
+}
+
+test("all devices reuses the dial and returns to the configured device without syncing", async () => {
+  const { card, hass, calls } = groupFixture();
+  assert.equal(card._scope["aria-pressed"], "true");
+  assert.deepEqual(calls, []);
+  const dial = card._card.dial;
+  await dial.more.onclick();
+  assert.deepEqual(calls.splice(0), ["a", "b"].map(id =>
+    ["humidifier", "set_humidity", { entity_id: "humidifier." + id + "_dryer", humidity: 60 }]));
+  hass.states["humidifier.b_dryer"].attributes.humidity = 60;
+  card.hass = hass;
+  assert.equal(dial.value.textContent, "Gemischt");
+  dial.more.onclick();
+  assert.ok(card._timer.apply.disabled);
+  card._timer.input.value = "50";
+  card._timer.input.oninput();
+  await card._timer.apply.onclick();
+  assert.deepEqual(calls.splice(0).map(args => args[2].humidity), [50, 50]);
+  card._scope.onclick();
+  await dial.more.onclick();
+  await card._card.dial.more.onclick();
+  assert.deepEqual(calls, [["humidifier", "set_humidity", { entity_id: "humidifier.a_dryer", humidity: 60 }]]);
+});
+
+test("mixed switches turn on together and group failures and offline members are reported", async () => {
+  const { card, hass, calls } = groupFixture();
+  hass.states["switch.b_screen"].state = "off";
+  card.hass = hass;
+  const display = card._controls[2].button;
+  assert.equal(display["aria-pressed"], "mixed");
+  await display.onclick();
+  assert.deepEqual(calls.splice(0), ["a", "b"].map(id => ["switch", "turn_on", { entity_id: "switch." + id + "_screen" }]));
+  hass.states["humidifier.b_dryer"].state = "unavailable";
+  hass.callService = async (...args) => { calls.push(args); throw Error(); };
+  card.hass = hass;
+  await card._controls[0].button.onclick();
+  assert.deepEqual(calls, [["humidifier", "turn_off", { entity_id: "humidifier.a_dryer" }]]);
+  assert.match(card._result.textContent, /Übersprungen: Dry b.*Fehler: Dry a/);
+});
+
+test("group respects shared humidity steps and only edits writable Laundry timers", async () => {
+  const { card, hass, calls } = groupFixture();
+  const a = hass.states["humidifier.a_dryer"].attributes;
+  a.max_humidity = 65;
+  Object.assign(hass.states["humidifier.b_dryer"].attributes, { min_humidity: 45, target_humidity_step: 10 });
+  card.hass = hass;
+  assert.deepEqual(card._card.dial.range, { min: 45, max: 65, step: 10 });
+  Object.assign(a, { mode: "laundry", laundry_timer_writable: true });
+  card.hass = hass;
+  assert.equal(card._card.dial.value.textContent, "Gemischt");
+  card._card.dial.edit.onclick();
+  await card._timer.apply.onclick();
+  assert.deepEqual(calls.splice(0), [["bosch_dry", "set_laundry_timer", { entity_id: "humidifier.a_dryer", hours: 3 }]]);
+  await card._modes.buttons.get("laundry").onclick();
+  assert.equal(calls.length, 2);
+});
+
+test("single-device dashboards hide the all option and status never changes scope", () => {
+  const hass = fixture();
+  for (const [id, entry] of Object.entries(hass.entities)) if (entry.device_id === "b") delete hass.entities[id];
+  assert.ok(mount(hass)._scope.hidden);
+  assert.equal(mount(fixture(), "a", elements.get("bosch-dry-status-card"))._scope, null);
+});

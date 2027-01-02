@@ -203,6 +203,9 @@ const styles = `
   .row ha-icon,.metric ha-icon { color:var(--secondary-text-color); flex:none; }
   .row { border-radius:0; }
   .row span { display:flex; align-items:center; gap:10px; }
+  .scope { margin-top:10px; border-top:1px solid var(--divider-color); }
+  .scope[aria-pressed=true] ha-icon { color:var(--dry-ink); }
+  button[aria-pressed=mixed]:enabled { box-shadow:inset 0 0 0 2px var(--warning-color); }
   .row b { margin-inline-start:auto; text-align:end; font-weight:500; }
   .remaining b,.target b { color:var(--dry-ink); }
   .auto-return::after { content:""; flex:none; margin-inline-start:auto; width:40px; height:24px; border-radius:20px;
@@ -255,6 +258,7 @@ class BoschDryCard extends HTMLElement {
   }
 
   setConfig(config) {
+    if (this._config?.device_id !== config.device_id) this._all = false;
     this._config = config;
     this._update();
   }
@@ -273,6 +277,33 @@ class BoschDryCard extends HTMLElement {
   _update() {
     const hass = this._hass;
     if (!hass || !this._config) return;
+    const registry = this.constructor.view === "status" ? new Map() : groupFields(hass.entities ?? {});
+    if (this._all && registry.size) {
+      const group = groupView(hass, groupMembers(hass));
+      const rebuild = !this._group || this._registry !== hass.entities || this._language !== hass.language;
+      this._group = group;
+      this._fields = group.fields;
+      this._states = group.states;
+      this._mainId = "power";
+      this._registry = hass.entities;
+      this._language = hass.language;
+      if (rebuild) this._mount();
+    } else {
+      if (this._group) this._entries = null;
+      this._group = null;
+      this._all = false;
+      this._states = hass.states;
+      this._updateDevice(hass);
+    }
+    if (this._status) this._syncStatus(hass.states[this._mainId]);
+    if (!this._card) return;
+    this._scope.hidden = !this._all && registry.size < 2;
+    this._syncModes(this._modes);
+    this._syncPanel(this._timer);
+    for (const control of this._controls) this._syncControl(control);
+  }
+
+  _updateDevice(hass) {
     const id = this._config.device_id;
     const changed = this._registry !== hass.entities || this._id !== id || !this._entries;
     if (changed) {
@@ -289,18 +320,12 @@ class BoschDryCard extends HTMLElement {
       this._mainId = this._fields.get("humidifier:dehumidifier");
       this._mount();
     }
-    const state = hass.states[this._mainId];
-    if (this._status) this._syncStatus(state);
-    if (!this._card) return;
-    this._syncModes(this._modes);
-    this._syncPanel(this._timer);
-    for (const control of this._controls) this._syncControl(control);
   }
 
   _mount() {
     const view = this.constructor.view;
     const de = german(this._hass);
-    this._card = this._status = this._modes = this._timer = null;
+    this._scope = this._card = this._status = this._modes = this._timer = null;
     this._controls = [];
     const style = element("style", "", styles);
     this.shadowRoot.replaceChildren(style);
@@ -372,10 +397,12 @@ class BoschDryCard extends HTMLElement {
     const entity = this._mainId;
     const panel = element("ha-card");
     const header = element("div", "header");
-    const title = element("button", "title", deviceName(this._device));
+    const title = this._all
+      ? element("div", "title", de ? "Alle Geräte" : "All devices")
+      : element("button", "title", deviceName(this._device));
     const subtitle = element("small");
     title.append(subtitle);
-    title.onclick = () => this._details(entity);
+    if (!this._all) title.onclick = () => this._details(entity);
     const warning = element("div", "warning");
     warning.setAttribute("role", "status");
     panel.append(header, warning);
@@ -406,6 +433,21 @@ class BoschDryCard extends HTMLElement {
     target.onclick = () => this._edit("humidity");
     this._timer.group.append(target);
     Object.assign(this._timer, { target, goal });
+    const scope = element("button", "row scope");
+    scope.setAttribute("aria-pressed", String(this._all));
+    scope.append(iconElement(this._all ? "mdi:checkbox-marked" : "mdi:checkbox-blank-outline"),
+      de ? "Alle Luftentfeuchter" : "All dehumidifiers");
+    scope.onclick = () => {
+      if (this._scope !== scope) return;
+      this._all = !this._all;
+      this._update();
+      this._scope?.focus();
+    };
+    this._scope = scope;
+    panel.append(scope);
+    this._result = element("small");
+    this._result.setAttribute("role", "status");
+    panel.append(this._result);
     this._error = element("div");
     this._error.setAttribute("role", "alert");
     panel.append(this._error);
@@ -432,9 +474,13 @@ class BoschDryCard extends HTMLElement {
     center.append(label, value, detail);
     const actions = element("div", "actions");
     const adjust = direction => {
-      const attrs = this._hass.states[this._mainId]?.attributes;
-      if (this._card?.dial !== dial || !dial.adjustable || !Number.isFinite(attrs?.humidity)) return;
-      return this._setHumidity(attrs.humidity + direction * limits(attrs)?.step);
+      const attrs = this._states[this._mainId]?.attributes;
+      if (this._card?.dial !== dial || !dial.adjustable) return;
+      if (!Number.isFinite(attrs?.humidity)) {
+        if (this._all) this._edit("shared");
+        return;
+      }
+      return this._setHumidity(attrs.humidity + direction * dial.range.step);
     };
     const less = iconButton(de ? "Zielfeuchte senken" : "Lower target", "mdi:minus", () => adjust(-1));
     const more = iconButton(de ? "Zielfeuchte erhöhen" : "Raise target", "mdi:plus", () => adjust(1));
@@ -520,19 +566,21 @@ class BoschDryCard extends HTMLElement {
     const timer = this._timer;
     const dial = this._card.dial;
     const hours = kind === "timer";
-    if (timer.group.hidden || (hours ? dial.edit.disabled : timer.target.disabled)) return;
+    const shared = kind === "shared";
+    if (shared ? !dial.adjustable : timer.group.hidden || (hours ? dial.edit.disabled : timer.target.disabled)) return;
     const de = german(this._hass);
     timer.editing = kind;
-    timer.label.textContent = hours
+    timer.label.textContent = shared ? (de ? "Gemeinsame Zielfeuchte in %" : "Shared target humidity in %") : hours
       ? (de ? "Neue Laufzeit in Stunden ab jetzt" : "New duration in hours from now")
       : (de ? "Zielfeuchte in %. Übernehmen beendet den Wäschemodus und wechselt zu Auto."
         : "Target humidity in %. Applying ends Laundry and switches to Auto.");
-    timer.apply.textContent = hours ? (de ? "Übernehmen" : "Apply") : (de ? "Zu Auto wechseln" : "Switch to Auto");
+    timer.apply.textContent = hours || shared ? (de ? "Übernehmen" : "Apply") : (de ? "Zu Auto wechseln" : "Switch to Auto");
     const input = timer.input;
     input.min = hours ? 1 : dial.range.min;
     input.max = hours ? "" : dial.range.max;
     input.step = hours ? 1 : dial.range.step;
-    input.value = hours ? "3" : String(this._hass.states[timer.entity].attributes.humidity ?? dial.range.min);
+    input.value = hours ? "3" : String(this._states[timer.entity].attributes.humidity ?? dial.range.min);
+    if (shared) input.value = "";
     this._error.textContent = "";
     this._syncPanel(timer);
     input.focus();
@@ -540,7 +588,8 @@ class BoschDryCard extends HTMLElement {
 
   _closeEditor(timer) {
     if (this._timer !== timer) return;
-    const trigger = timer.editing === "timer" ? this._card.dial.edit : timer.target;
+    const trigger = timer.editing === "shared" ? this._card.dial.more
+      : timer.editing === "timer" ? this._card.dial.edit : timer.target;
     timer.editing = null;
     this._syncPanel(timer);
     trigger.focus();
@@ -549,7 +598,7 @@ class BoschDryCard extends HTMLElement {
   _syncEditor(timer) {
     const { input, editing, pending } = timer;
     const value = Number(input.value);
-    const valid = Number.isSafeInteger(value) && value >= Number(input.min) &&
+    const valid = input.value !== "" && Number.isSafeInteger(value) && value >= Number(input.min) &&
       (!input.max || value <= Number(input.max)) && (value - input.min) % input.step === 0;
     input.disabled = pending;
     timer.less.disabled = pending || value <= Number(input.min);
@@ -561,26 +610,30 @@ class BoschDryCard extends HTMLElement {
 
   _syncPanel(timer) {
     const { entity, group, editor, pending, target, goal } = timer;
-    const state = this._hass.states[entity];
+    const state = this._states[entity];
     const attrs = state.attributes ?? {};
     const de = german(this._hass);
     const { dial, subtitle, warning } = this._card;
     const online = available(state);
     const laundry = attrs.mode === "laundry";
     const timed = laundry && typeof attrs.laundry_timer_writable === "boolean";
-    const isFull = this._hass.states[this._fields.get("binary_sensor:water_tank_full")]?.state === "on";
-    subtitle.textContent = statusText(this._hass, this._fields);
+    const isFull = this._group?.full ?? this._states[this._fields.get("binary_sensor:water_tank_full")]?.state === "on";
+    subtitle.textContent = this._group
+      ? this._group.count + (de ? " verfügbar" : " available") +
+        (this._group.mode === null ? (de ? " · Gemischt" : " · Mixed") : "")
+      : statusText(this._hass, this._fields);
     warning.hidden = online && !isFull;
     warning.textContent = !online ? (de ? "Keine Verbindung zum Gerät." : "No connection to device.")
       : isFull ? (de ? "Wassertank voll. Bitte entleeren." : "Water tank full. Please empty it.") : "";
-    dial.range = limits(attrs);
+    dial.range = this._group ? this._group.range : limits(attrs);
     const auto = Array.isArray(attrs.available_modes) && attrs.available_modes.includes("auto");
     const current = targetHumidity(state);
     goal.textContent = (current === null ? "—" : current + " %") + (auto ? " · Auto" : "");
     target.disabled = !online || !auto || !dial.range || pending;
     dial.edit.disabled = !online || !timed || !attrs.laundry_timer_writable || pending;
     const blocked = timer.editing === "timer" ? dial.edit.disabled : target.disabled;
-    if (!pending && (!laundry || blocked)) {
+    const invalid = timer.editing === "shared" ? laundry || !online || !dial.range : !laundry || blocked;
+    if (!pending && invalid) {
       timer.editing = null;
     }
     editor.hidden = !timer.editing;
@@ -606,8 +659,8 @@ class BoschDryCard extends HTMLElement {
     dial.group.className = laundry ? "dial laundry" : "dial";
     dial.fill.setAttribute("opacity", !online ? 0 : state.state === "off" ? .4 : 1);
     dial.less.hidden = dial.more.hidden = laundry;
-    dial.less.disabled = !dial.adjustable || current === null || current <= dial.range.min;
-    dial.more.disabled = !dial.adjustable || current === null || current >= dial.range.max;
+    dial.less.disabled = !dial.adjustable || (current === null ? !this._all : current <= dial.range.min);
+    dial.more.disabled = !dial.adjustable || (current === null ? !this._all : current >= dial.range.max);
     dial.edit.hidden = !timed || !attrs.laundry_timer_writable;
     dial.value.className = "value";
     dial.detail.textContent = online && Number.isFinite(attrs.current_humidity)
@@ -615,9 +668,18 @@ class BoschDryCard extends HTMLElement {
     if (!laundry) {
       dial.label.textContent = de ? "Zielfeuchte" : "Target humidity";
       drawTarget(dial, online ? dial.preview ?? current : null);
+      if (online && this._all && current === null && dial.preview == null) {
+        dial.value.className = "value compact";
+        dial.value.textContent = de ? "Gemischt" : "Mixed";
+      }
       return;
     }
     renderLaundry(dial, state, this._hass, timed);
+    if (this._group?.mixedTimer) {
+      dial.value.className = "value compact";
+      dial.value.textContent = de ? "Gemischt" : "Mixed";
+      dial.detail.textContent = "";
+    }
   }
 
   async _setHumidity(value) {
@@ -628,7 +690,7 @@ class BoschDryCard extends HTMLElement {
     if ((!dial.adjustable && (!editing || timer.target.disabled)) || !range ||
         !Number.isInteger(value) || value < range.min || value > range.max ||
         (value - range.min) % range.step !== 0) return;
-    if (!editing && value === this._hass.states[timer.entity].attributes?.humidity) return;
+    if (!editing && value === this._states[timer.entity].attributes?.humidity) return;
     return this._apply(timer, "humidifier", "set_humidity", { humidity: value },
       german(this._hass) ? "Zielfeuchte konnte nicht geändert werden." : "Could not set target humidity.");
   }
@@ -646,7 +708,7 @@ class BoschDryCard extends HTMLElement {
     timer.pending = true;
     this._syncPanel(timer);
     try {
-      await this._hass.callService(domain, service, { entity_id: timer.entity, ...data });
+      await this._command(domain, service, { entity_id: timer.entity, ...data });
       timer.pending = false;
       if (timer.editing) this._closeEditor(timer);
     } catch {
@@ -677,7 +739,7 @@ class BoschDryCard extends HTMLElement {
   }
 
   _syncModes(selector) {
-    const state = this._hass.states[selector.entity];
+    const state = this._states[selector.entity];
     const attributes = state?.attributes;
     const supported = Array.isArray(attributes?.available_modes) ? attributes.available_modes : [];
     let visible = false;
@@ -685,7 +747,7 @@ class BoschDryCard extends HTMLElement {
       button.hidden = !supported.includes(mode);
       visible ||= !button.hidden;
       button.disabled = selector.pending || !available(state);
-      button.setAttribute("aria-pressed", String(mode === attributes?.mode));
+      button.setAttribute("aria-pressed", String(mode === (this._group ? this._group.mode : attributes?.mode)));
     }
     selector.visible = visible;
   }
@@ -693,13 +755,13 @@ class BoschDryCard extends HTMLElement {
   async _setMode(selector, mode) {
     const button = selector.buttons.get(mode);
     if (selector !== this._modes || selector.group.hidden || button.hidden || button.disabled ||
-        this._hass.states[selector.entity]?.attributes?.mode === mode) return;
+        (this._group ? this._group.mode : this._states[selector.entity]?.attributes?.mode) === mode) return;
     const error = this._error;
     error.textContent = "";
     selector.pending = true;
     this._syncModes(selector);
     try {
-      await this._hass.callService("humidifier", "set_mode", {
+      await this._command("humidifier", "set_mode", {
         entity_id: selector.entity, mode,
       });
     } catch {
@@ -728,24 +790,24 @@ class BoschDryCard extends HTMLElement {
   }
 
   _syncControl({ entity, name, icon, symbol, badge, button, pending }) {
-    const state = this._hass.states[entity]?.state;
+    const state = this._states[entity]?.state;
     const de = german(this._hass);
     const local = entity === this._fields.get("switch:auto_after_laundry");
-    const enabled = available(this._hass.states[entity]) && (local || available(this._hass.states[this._mainId]));
+    const enabled = available(this._states[entity]) && (local || available(this._states[this._mainId]));
     const on = state === "on";
     if (badge) {
-      badge.hidden = !enabled;
+      badge.hidden = !enabled || !!this._states[entity].mixed;
       badge.setAttribute("icon", on ? "mdi:lock" : "mdi:lock-open-variant");
     }
     if (local) {
-      const availableModes = this._hass.states[this._mainId]?.attributes?.available_modes;
+      const availableModes = this._states[this._mainId]?.attributes?.available_modes;
       button.hidden = Array.isArray(availableModes) && !availableModes.includes("auto");
     }
     if (icon === "mdi:monitor") {
-      symbol.setAttribute("icon", state === "off" ? "mdi:monitor-off" : icon);
+      symbol.setAttribute("icon", state === "off" && !this._states[entity].mixed ? "mdi:monitor-off" : icon);
     }
     const action = on ? (de ? "Ausschalten" : "Turn off") : (de ? "Einschalten" : "Turn on");
-    button.setAttribute("aria-pressed", enabled ? String(on) : "mixed");
+    button.setAttribute("aria-pressed", enabled && !this._states[entity].mixed ? String(on) : "mixed");
     button.setAttribute("aria-busy", String(pending));
     button.disabled = pending || !enabled;
     button.title = enabled
@@ -753,8 +815,34 @@ class BoschDryCard extends HTMLElement {
       : (de ? "Nicht verfügbar" : "Unavailable");
   }
 
+  async _command(domain, service, data) {
+    const hass = this._hass;
+    if (!this._all) return hass.callService(domain, service, data);
+    const key = { set_mode: "mode", set_humidity: "humidity", set_laundry_timer: "timer" }[service] ?? data.entity_id;
+    const value = data.mode ?? data.humidity ?? data.hours ?? (service === "turn_on" ? "on" : "off");
+    const members = groupMembers(hass);
+    const skipped = [], failed = [];
+    const result = this._result;
+    const de = german(hass);
+    result.textContent = de ? "Wird gesendet …" : "Sending…";
+    await Promise.all(members.map(async member => {
+      const args = groupTarget(hass, member, key, value);
+      if (!args) return skipped.push(member.name);
+      try {
+        await hass.callService(...args);
+      } catch {
+        failed.push(member.name);
+      }
+    }));
+    result.textContent = [
+      (de ? "Gesendet an " : "Sent to ") + (members.length - skipped.length - failed.length) + " / " + members.length,
+      skipped.length && (de ? "Übersprungen: " : "Skipped: ") + skipped.join(", "),
+      failed.length && (de ? "Fehler: " : "Failed: ") + failed.join(", "),
+    ].filter(Boolean).join(" · ");
+  }
+
   async _toggle(control) {
-    const state = this._hass.states[control.entity]?.state;
+    const state = this._states[control.entity]?.state;
     if (!this._controls.includes(control) || control.button.hidden || control.button.disabled || !["on", "off"].includes(state)) return;
     const value = state === "on" ? "off" : "on";
     const error = this._error;
@@ -762,7 +850,7 @@ class BoschDryCard extends HTMLElement {
     control.pending = true;
     this._syncControl(control);
     try {
-      await this._hass.callService(control.entity.split(".")[0], "turn_" + value, {
+      await this._command(control.entity.split(".")[0], "turn_" + value, {
         entity_id: control.entity,
       });
     } catch {
@@ -836,6 +924,103 @@ class BoschDryControlCard extends BoschDryCard {
 
 class BoschDryStatusCard extends BoschDryCard {
   static view = "status";
+}
+
+// Aggregate only for display. Service calls always use real registry IDs.
+const switches = ["child_lock", "display", "auto_after_laundry"];
+const groupRegistries = new WeakMap();
+
+function groupFields(registry) {
+  if (groupRegistries.has(registry)) return groupRegistries.get(registry);
+  const members = new Map();
+  for (const entry of Object.values(registry)) {
+    if (entry.platform !== "bosch_dry" || !entry.device_id) continue;
+    if (!members.has(entry.device_id)) members.set(entry.device_id, new Map());
+    members.get(entry.device_id).set(fieldKey(entry), entry.entity_id);
+  }
+  for (const [id, fields] of members) {
+    if (!fields.has("humidifier:dehumidifier")) members.delete(id);
+  }
+  groupRegistries.set(registry, members);
+  return members;
+}
+
+function groupMembers(hass) {
+  const members = groupFields(hass.entities ?? {});
+  return Array.from(members, ([id, fields]) => {
+    const entity = fields.get("humidifier:dehumidifier");
+    const state = hass.states[entity];
+    const attrs = state?.attributes ?? {};
+    const supported = Array.isArray(attrs.available_modes) ? attrs.available_modes : [];
+    const name = hass.devices?.[id] ? deviceName(hass.devices[id]) : entity;
+    return { name, entity, fields, state, attrs, supported, range: limits(attrs), online: available(state) };
+  });
+}
+
+function acceptsHumidity(member, value) {
+  const { range, attrs, supported } = member;
+  return Number.isInteger(value) && range && value >= range.min && value <= range.max &&
+    (value - range.min) % range.step === 0 && (attrs.mode !== "laundry" || supported.includes("auto"));
+}
+
+// Resolve each action against current entity IDs and device capabilities.
+function groupTarget(hass, member, key, value) {
+  if (!member.online) return null;
+  const { entity, attrs, supported, fields } = member;
+  if (key === "mode") {
+    return supported.includes(value) && modes.some(([mode]) => mode === value)
+      ? ["humidifier", "set_mode", { entity_id: entity, mode: value }] : null;
+  }
+  if (key === "humidity") {
+    if (!acceptsHumidity(member, value)) return null;
+    return ["humidifier", "set_humidity", { entity_id: entity, humidity: value }];
+  }
+  if (key === "timer") {
+    if (attrs.mode !== "laundry" || attrs.laundry_timer_writable !== true ||
+        !Number.isSafeInteger(value) || value < 0) return null;
+    return ["bosch_dry", "set_laundry_timer", { entity_id: entity, hours: value }];
+  }
+  if (key === "auto_after_laundry" && Array.isArray(attrs.available_modes) && !supported.includes("auto")) return null;
+  if ((key !== "power" && !switches.includes(key)) || !["on", "off"].includes(value)) return null;
+  const id = key === "power" ? entity : fields.get("switch:" + key);
+  if (!id || !available(hass.states[id])) return null;
+  return [key === "power" ? "humidifier" : "switch", "turn_" + value, { entity_id: id }];
+}
+
+function groupView(hass, members) {
+  const online = members.filter(m => m.online);
+  const fields = new Map([["humidifier:dehumidifier", "power"]]);
+  const states = {};
+  const common = values => values.every(v => v === values[0]) ? values[0] : null;
+  const attr = key => common(online.map(m => m.attrs[key]));
+  for (const key of switches) {
+    const field = "switch:" + key;
+    if (!members.some(m => m.fields.has(field))) continue;
+    fields.set(field, key);
+    const values = online.filter(m => groupTarget(hass, m, key, "on"))
+      .map(m => hass.states[m.fields.get(field)].state);
+    const value = common(values);
+    states[key] = { state: values.length ? value ?? "off" : "unavailable", mixed: value === null };
+  }
+  const laundry = online.filter(m => m.attrs.mode === "laundry");
+  const targets = online.length ? Array.from({ length: 101 }, (_, i) => i)
+    .filter(n => online.every(m => acceptsHumidity(m, n))) : [];
+  const power = common(online.map(m => m.state.state));
+  const mode = attr("mode");
+  const timer = laundry.filter(m => groupTarget(hass, m, "timer", 0));
+  const attrs = {
+    mode: laundry.length ? "laundry" : mode,
+    available_modes: modes.map(([key]) => key).filter(key => online.some(m => m.supported.includes(key))),
+    humidity: attr("humidity"), current_humidity: attr("current_humidity"),
+    laundry_timer_writable: timer.length > 0,
+    laundry_timer_end: attr("laundry_timer_end"), [remainingKey]: attr(remainingKey),
+  };
+  states.power = { state: power === null ? "off" : power, mixed: power === null, attributes: attrs };
+  const full = online.some(m => hass.states[m.fields.get("binary_sensor:water_tank_full")]?.state === "on");
+  const mixedTimer = laundry.length && (mode === null || power === null ||
+    common(laundry.map(m => remainingMinutes(m.state) ?? (m.attrs.laundry_timer_end === 0 ? "continuous" : "unknown"))) === null);
+  const range = targets.length ? { min: targets[0], max: targets.at(-1), step: targets[1] - targets[0] || 1 } : null;
+  return { fields, states, full, mode, mixedTimer, range, count: online.length + " / " + members.length };
 }
 
 if (!customElements.get(tag)) {
