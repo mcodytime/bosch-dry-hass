@@ -39,6 +39,16 @@ and pull requests.
 - Put translated user-facing text in `translations/`.
 - Add or update tests when behavior changes.
 
+## UI spacing
+
+Use a golden-ratio scale for gaps, padding and margins in project interfaces.
+Start from 16 CSS pixels and round each step of `16 × φⁿ` independently
+(φ ≈ 1.618). Common values are 2, 4, 6, 10, 16, 26 and 42 px.
+Reuse the `--dry-space-*` variables in dashboard cards and their editor.
+Use smaller steps for closely related elements and larger steps between
+sections. Preserve accessible touch targets, focus indicators and dial
+geometry. Check both narrow mobile layouts and desktop widths.
+
 ## Pull requests
 
 Describe the behavior change and relevant device models. Never include
