@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any, Final
@@ -62,6 +62,7 @@ class DryCoordinator(DataUpdateCoordinator[DryState]):
     """Poll and receive live state for one discovered Bacon device."""
 
     data: DryState
+    cancel_laundry_return: Callable[[], None] | None = None
 
     def __init__(
         self,

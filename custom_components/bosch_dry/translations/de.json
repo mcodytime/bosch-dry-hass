@@ -76,6 +76,11 @@
       }
     }
   },
+  "exceptions": {
+    "laundry_auto_failed": {
+      "message": "Der Automatikmodus nach dem Wäschetrocknen konnte nicht bestätigt werden. Prüfe den Gerätestatus und die Verbindung zu Bosch."
+    }
+  },
   "services": {
     "set_laundry_timer": {
       "name": "Laufzeit im Wäschemodus einstellen",

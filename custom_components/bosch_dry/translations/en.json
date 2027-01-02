@@ -76,6 +76,11 @@
       }
     }
   },
+  "exceptions": {
+    "laundry_auto_failed": {
+      "message": "Could not confirm Auto after drying. Check the device and its connection."
+    }
+  },
   "services": {
     "set_laundry_timer": {
       "name": "Set laundry timer",

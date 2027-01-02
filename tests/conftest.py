@@ -25,6 +25,8 @@ class CoordinatorStub:
             async_ensure_connected=AsyncMock(),
             client=SimpleNamespace(async_set_desired=AsyncMock()),
         )
+        self.async_refresh = AsyncMock()
+        self.cancel_laundry_return: Callable[[], None] | None = None
         self.async_request_refresh = AsyncMock()
         self.last_update_success = True
         self._listeners: list[Callable[[], None]] = []
